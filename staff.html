@@ -114,7 +114,7 @@ function card(e){
  called:()=>[btn(t().arrive,()=>act('arrive',{id:e.id}),'ok'),btn(t().recall,()=>act('recall',{id:e.id})),btn(t().table,()=>goSeat(e)),btn(t().showQr,()=>showQr(e)),SHOW.whatsapp&&btn('WhatsApp',()=>wa(e)),btn(t().cancel,()=>act('cancel',{id:e.id}))],
  arrived:()=>[btn(t().table,()=>goSeat(e)),btn(t().left,()=>act('left',{id:e.id})),btn(t().undo,()=>act('requeue',{id:e.id}),'quiet')],
  left:()=>[btn(t().undo,()=>act('requeue',{id:e.id}),'quiet')]};a.cancelled=a.left;a.noshow=()=>[btn(t().arrive,()=>act('arrive',{id:e.id}),'ok'),btn(t().putBack(D.cfg.back),()=>act('requeue',{id:e.id}))];
- return h('div',{class:'card '+s,'data-n':e.number},num(e.number),h('div',{class:'who'},h('b',{},e.name),h('small',{},`${e.pax} ${t().ppl} · +${e.phone}`),h('div',{},tags,t().st[s]&&h('span',{class:'tag'+(s==='cancelled'?' warn':'')},s==='cancelled'&&e.by==='guest'?t().byGuest:t().st[s])),s==='called'&&h('div',{class:'num time','data-end':e.calledAt+D.cfg.minutes*6e4,'data-warn':e.calledAt+D.cfg.warn*6e4})),h('div',{class:'acts'},a[s]()));
+ return h('div',{class:'card '+s,'data-n':e.number},num(e.number),h('div',{class:'who'},h('b',{},e.name),h('small',{},`${e.pax} ${t().ppl}${e.phone?' · +'+e.phone:''}`),h('div',{},tags,t().st[s]&&h('span',{class:'tag'+(s==='cancelled'?' warn':'')},s==='cancelled'&&e.by==='guest'?t().byGuest:t().st[s])),s==='called'&&h('div',{class:'num time','data-end':e.calledAt+D.cfg.minutes*6e4,'data-warn':e.calledAt+D.cfg.warn*6e4})),h('div',{class:'acts'},a[s]()));
 }
 function fill(id,title,arr,empty){$(id).replaceChildren(h('h2',{},`${title} (${arr.length})`),...(arr.length?arr.map(card):[h('p',{class:'empty'},empty)]))}
 function onLang(){if(tab==='report')drawReport();$('aerr').textContent=$('lerr').textContent='';draw()}
@@ -192,7 +192,7 @@ function drawReport(){if(!R)return;const L=t().rp,rows=R.days.flatMap(d=>d.rows.
 // ---- forms
 function show(x){tab=x;if(x==='settings'){const c=D.cfg;$('sname').value=c.name;$('smin').value=c.minutes;$('swarn').value=c.warn;$('sback').value=c.back;$('snear').value=c.near;$('link').textContent=GUEST_LINK;$('qr').innerHTML=qrSvg(GUEST_LINK)}draw();if(x==='report')loadReport();scrollTo(0,0)}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
-function startEdit(e){editing=e.id;$('fnum').value=e.number;$('fpax').value=e.pax;$('fname').value=e.name;$('fphone').value='+'+e.phone;$('fbaby').checked=!!e.babyChair;$('aerr').textContent='';draw();$('add').scrollIntoView({block:'center'})}
+function startEdit(e){editing=e.id;$('fnum').value=e.number;$('fpax').value=e.pax;$('fname').value=e.name;$('fphone').value=e.phone?'+'+e.phone:'';$('fbaby').checked=!!e.babyChair;$('aerr').textContent='';draw();$('add').scrollIntoView({block:'center'})}
 function stopEdit(){editing=null;$('add').reset();$('fnum').value=suggested=suggest();$('aerr').textContent=''}
 $('addx').onclick=()=>{stopEdit();draw()};
 $('add').onsubmit=async e=>{e.preventDefault();$('aerr').textContent='';$('addb').disabled=true;const was=editing;
