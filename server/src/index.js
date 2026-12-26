@@ -34,6 +34,10 @@ class Oops extends Error {}
 const need = (ok, code) => { if (!ok) throw new Oops(code); };
 
 // 0812…, 812…, +62 812…, 62812… all become 62812…
+// First letters a guest may type: "Ibu Sari" matches I and S.
+const TITLES = /^(bapak|bpk|pak|bp|ibu|bu|mbak|mba|mas|kak|ko|koko|ci|cici|om|tante|mr|mrs|ms|miss|dr)\.?\s+/i;
+const letter = (s) => ([...String(s ?? '').normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')][0] || '').toUpperCase();
+const initials = (name) => [letter(name), letter(name.replace(TITLES, ''))];
 export function phoneKey(raw) {
   const s = String(raw ?? '').trim();
   let d = s.replace(/\D/g, '');
@@ -234,11 +238,14 @@ export class Queue extends DurableObject {
       need(b && typeof b === 'object', 'bad');
 
       if (path === 'lookup') {
-        const fail = this.tooMany(req, 'l', 60);
-        const p = phoneKey(b.phone);
-        need(p, 'phone');
+        const fail = this.tooMany(req, 'l', 30);
+        // Last 4 digits + first letter of the name. If two guests share both, the page asks for the full number.
+        const four = String(b.phone ?? '').replace(/\D/g, ''), short = four.length === 4, p = short ? '' : phoneKey(b.phone), first = letter(b.initial);
+        need(short || p, 'phone'); need(!short || first, 'initial');
+        const found = [...this.entries.values()].filter((x) => (short ? x.phone.endsWith(four) && initials(x.name).includes(first) : x.phone === p));
+        need(new Set(found.map((x) => x.phone)).size < 2, 'many');
         const live = (e) => (e.status === 'waiting' || e.status === 'called' ? 1 : 0);
-        const e = [...this.entries.values()].filter((x) => x.phone === p).sort((x, y) => live(y) - live(x) || y.addedAt - x.addedAt)[0];
+        const e = found.sort((x, y) => live(y) - live(x) || y.addedAt - x.addedAt)[0];
         if (!e) { fail(); need(false, 'notfound'); }
         return json(this.guestView(e));
       }
