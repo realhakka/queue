@@ -50,6 +50,10 @@ en:{title:'Check your queue number',phone:'The phone number you gave our staff',
  ios:'To receive notifications on an iPhone:',ios1:'Open this page in Safari and tap the Share button',ios2:'Choose "Add to Home Screen"',ios3:'Open it from the new icon, enter your phone number again, then turn on notifications',iosS:'Or simply keep this page open.',
  e:{notfound:"This phone number is not in today's queue. Check it, or ask our staff.",phone:'The phone number is incomplete.',slow:'Too many attempts. Try again in a few minutes.'},err:'Could not connect. Try again.',failed:'Notifications could not be turned on. Try again, or keep this page open.'}};
 const $=i=>document.getElementById(i),store={get(k){try{return localStorage.getItem('rhq-'+k)}catch{}},set(k,v){try{v==null?localStorage.removeItem('rhq-'+k):localStorage.setItem('rhq-'+k,v)}catch{}}};
+// A QR from staff opens the guest's own number: .../queue/#n=<code>
+const scanned=()=>/^#n=([0-9a-f]{32})$/.exec(location.hash)?.[1];
+if(scanned()){store.set('id',scanned());history.replaceState(null,'',location.pathname)}
+addEventListener('hashchange',()=>scanned()&&location.reload());
 let info={},S=null,id=store.get('id'),ws,skew=0,audio,lastCall=0,notifErr='',subbed=false;
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const canPush='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
