@@ -42,7 +42,7 @@ export function phoneKey(raw) {
   else if (d.startsWith('0')) d = '62' + d.slice(1);
   else if (d.startsWith('8')) d = '62' + d;
   if (d.startsWith('620')) d = '62' + d.slice(3);
-  return d.length >= 8 && d.length <= 15 ? d : '';
+  return d.length >= 8 && d.length <= (d.startsWith('62') ? 14 : 13) ? d : '';   // at most 13 digits as dialled (08… is stored as 628…)
 }
 
 const MSG = {
