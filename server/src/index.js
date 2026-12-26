@@ -78,7 +78,6 @@ const FLOOR = [
 export class Queue extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.fails = new Map();
     this.events = [];
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
@@ -86,7 +85,9 @@ export class Queue extends DurableObject {
       this.cfg = { name: 'Real Hakka', minutes: 15, warn: 10, back: 6, near: 3, ...(await s.get('cfg')) };
       this.tables = (await s.get('tables')) ?? FLOOR;
       this.busy = (await s.get('busy')) ?? [];          // walk-in tables marked by hand
-      this.sessions = (await s.get('sessions')) ?? {};
+      // token -> { at, role }. 'manager' can change settings, 'staff' cannot.
+      this.sessions = Object.fromEntries(Object.entries((await s.get('sessions')) ?? {}).map(([k, v]) => [k, typeof v === 'number' ? { at: v, role: 'manager' } : v]));
+      this.fails = (await s.get('fails')) ?? {};        // kept in storage so a restart can't reset the limit
       this.day = (await s.get('day')) ?? dayNo();
       this.vapid = await s.get('vapid');
       if (!this.vapid) await s.put('vapid', (this.vapid = await newVapid()));
@@ -167,7 +168,7 @@ export class Queue extends DurableObject {
   // ---------- views ----------
   staffView() {
     return {
-      type: 'staff', now: Date.now(), events: this.events, cfg: this.publicCfg(), pinLocked: !!this.env.STAFF_PIN,
+      type: 'staff', hasStaffPin: !!this.cfg.staffPin, now: Date.now(), events: this.events, cfg: this.publicCfg(), pinLocked: !!this.env.STAFF_PIN,
       tables: this.tables, busy: this.busy,
       entries: [...this.entries.values()].map(({ subs, ...e }) => ({ ...e, push: subs.length })),
     };
@@ -189,22 +190,21 @@ export class Queue extends DurableObject {
     const staff = this.staffView();
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
-      if (a?.staff && this.sessions[a.staff]) this.push1(ws, staff);
+      if (a?.staff && this.sessions[a.staff]) this.push1(ws, { ...staff, role: this.sessions[a.staff].role });
       else if (a?.guest) this.push1(ws, this.guestView(this.entries.get(a.guest)));
     }
     this.events = [];
   }
 
   // ---------- requests ----------
-  tooMany(req, kind, max) {
+  // Wrong tries in the last hour, per connection and (for PINs) in total.
+  tooMany(req, kind, max, total) {
     let ip = req.headers.get('CF-Connecting-IP') || 'x';
     if (ip.includes(':')) ip = ip.split(':').slice(0, 4).join(':');
-    const k = kind + ip, now = Date.now();
-    if (this.fails.size > 5000) this.fails.clear();
-    const f = (this.fails.get(k) || []).filter((t) => now - t < 600e3);
-    this.fails.set(k, f);
-    need(f.length < max, 'slow');
-    return () => f.push(now);
+    const now = Date.now(), list = (this.fails[kind] || []).filter(([, t]) => now - t < HOUR);
+    const mine = list.filter(([i, t]) => i === ip && now - t < 900e3).length;
+    need(mine < max && (!total || list.length < total), 'slow');
+    return () => { this.fails[kind] = [...list, [ip, now]].slice(-500); this.ctx.storage.put('fails', this.fails); };
   }
 
   async fetch(req) {
@@ -256,24 +256,30 @@ export class Queue extends DurableObject {
         return json(this.guestView(e));
       }
       if (path === 'login') {
-        const fail = this.tooMany(req, 'p', 10), pin = str(b.pin, 50);
-        if (this.env.STAFF_PIN) { if (pin !== String(this.env.STAFF_PIN)) { fail(); need(false, 'pin'); } }
-        else if (!this.cfg.pin) await this.setPin(pin, b.name);
-        else if ((await sha(this.cfg.salt + pin)) !== this.cfg.pin) { fail(); need(false, 'pin'); }
-        return json({ token: this.newSession() });
+        const fail = this.tooMany(req, 'p', 5, 40), pin = str(b.pin, 50), c = this.cfg;
+        if (!c.pin && !this.env.STAFF_PIN) { await this.setup(pin, str(b.staffPin, 50), b.name); return json({ token: this.newSession('manager') }); }
+        if (this.env.STAFF_PIN ? pin === String(this.env.STAFF_PIN) : (await sha(c.salt + pin)) === c.pin) return json({ token: this.newSession('manager') });
+        if (c.staffPin && (await sha(c.staffSalt + pin)) === c.staffPin) return json({ token: this.newSession('staff') });
+        fail(); need(false, 'pin');
       }
       const tok = (req.headers.get('Authorization') || '').replace('Bearer ', '');
       if (!Object.hasOwn(this.sessions, tok)) return json({ error: 'login' }, 401);
-      if (path === 'pin') {
-        need(!this.env.STAFF_PIN, 'bad');
-        const pin = str(b.pin, 50);
-        need(pin.length >= 6, 'pinshort');
+      const manager = this.sessions[tok].role === 'manager';
+      if (path === 'pin') {   // change one PIN; every other device using it is signed out
+        need(manager, 'manager');
+        const role = b.role === 'staff' ? 'staff' : 'manager', pin = str(b.pin, 50), c = this.cfg;
+        need(role === 'staff' || !this.env.STAFF_PIN, 'bad');
+        need(pin.length >= 4, 'pinshort');
+        const other = role === 'staff' ? (this.env.STAFF_PIN ? pin === String(this.env.STAFF_PIN) : (await sha(c.salt + pin)) === c.pin) : c.staffPin && (await sha(c.staffSalt + pin)) === c.staffPin;
+        need(!other, 'pinsame');
         const salt = rid(), hash = await sha(salt + pin);
-        Object.assign(this.cfg, { salt, pin: hash });
-        this.ctx.storage.put('cfg', this.cfg);
-        this.sessions = {};
-        for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.staff) ws.close(4001, 'login');
-        return json({ token: this.newSession() });
+        Object.assign(c, role === 'staff' ? { staffSalt: salt, staffPin: hash } : { salt, pin: hash });
+        this.ctx.storage.put('cfg', c);
+        for (const [k, v] of Object.entries(this.sessions)) if (v.role === role && k !== tok) delete this.sessions[k];
+        this.ctx.storage.put('sessions', this.sessions);
+        for (const ws of this.ctx.getWebSockets()) { const s = ws.deserializeAttachment()?.staff; if (s && !this.sessions[s]) ws.close(4001, 'login'); }
+        this.broadcast();
+        return json({ ok: true });
       }
       if (path === 'report') {
         const num = (v) => { const t = Date.parse(str(v, 10) + 'T00:00:00Z'); need(Number.isFinite(t), 'bad'); return t / (24 * HOUR); };
@@ -284,6 +290,7 @@ export class Queue extends DurableObject {
         return json({ days: days.map(([d, rows]) => ({ date: new Date(d * 24 * HOUR).toISOString().slice(0, 10), rows })) });
       }
       if (path === 'do') {
+        need(manager || !['settings', 'layout'].includes(b.action), 'manager');
         const out = this.act(b) || {};
         this.arm(); this.broadcast();
         return json({ ok: true, ...out });
@@ -294,17 +301,18 @@ export class Queue extends DurableObject {
       console.log(e.stack); return json({ error: 'server' }, 500);
     }
   }
-  async setPin(pin, name) {
-    need(pin.length >= 6, 'pinshort');
-    const salt = rid(), hash = await sha(salt + pin);
+  async setup(pin, staffPin, name) {
+    need(pin.length >= 4 && staffPin.length >= 4, 'pinshort');
+    need(pin !== staffPin, 'pinsame');
+    const salt = rid(), staffSalt = rid(), hash = await sha(salt + pin), staffHash = await sha(staffSalt + staffPin);
     need(!this.cfg.pin, 'pin'); // someone else finished setup first
-    Object.assign(this.cfg, { salt, pin: hash, name: str(name, 60) || this.cfg.name });
+    Object.assign(this.cfg, { salt, pin: hash, staffSalt, staffPin: staffHash, name: str(name, 60) || this.cfg.name });
     this.ctx.storage.put('cfg', this.cfg);
   }
-  newSession() {
+  newSession(role) {
     const t = rid();
-    const keep = Object.entries(this.sessions).filter(([, at]) => Date.now() - at < 90 * 24 * HOUR).sort((a, b) => b[1] - a[1]).slice(0, 29);
-    this.sessions = { ...Object.fromEntries(keep), [t]: Date.now() };
+    const keep = Object.entries(this.sessions).filter(([, v]) => Date.now() - v.at < 90 * 24 * HOUR).sort((a, b) => b[1].at - a[1].at).slice(0, 29);
+    this.sessions = { ...Object.fromEntries(keep), [t]: { at: Date.now(), role } };
     this.ctx.storage.put('sessions', this.sessions);
     return t;
   }
@@ -326,8 +334,9 @@ export class Queue extends DurableObject {
     switch (b.action) {
       case 'add': {
         const w = this.waiting();
-        this.save({ id: rid(), ...details(), status: 'waiting', pos: w.length ? w.at(-1).pos + 1 : 1, addedAt: Date.now(), calledAt: 0, lastCall: 0, missed: 0, nearSent: false, tables: [], subs: [] });
-        return;
+        const id = rid();
+        this.save({ id, ...details(), status: 'waiting', pos: w.length ? w.at(-1).pos + 1 : 1, addedAt: Date.now(), calledAt: 0, lastCall: 0, missed: 0, nearSent: false, tables: [], subs: [] });
+        return { id };
       }
       case 'edit': { const e = this.get(b.id); Object.assign(e, details(e.id)); return this.save(e); }
       case 'call': {
@@ -395,7 +404,7 @@ export class Queue extends DurableObject {
     let m; try { m = JSON.parse(msg); } catch { return; }
     if (typeof m?.staff === 'string') {
       if (!Object.hasOwn(this.sessions, m.staff)) return ws.close(4001, 'login');
-      ws.serializeAttachment({ staff: m.staff }); this.push1(ws, this.staffView());
+      ws.serializeAttachment({ staff: m.staff }); this.push1(ws, { ...this.staffView(), role: this.sessions[m.staff].role });
     } else if (typeof m?.guest === 'string') {
       ws.serializeAttachment({ guest: m.guest.slice(0, 64) }); this.push1(ws, this.guestView(this.entries.get(m.guest)));
     }
