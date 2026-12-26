@@ -14,7 +14,7 @@ form{display:grid;gap:14px}h1{font-size:30px;line-height:1.1;letter-spacing:-.02
 form input{min-height:56px;font-size:20px}form button{min-height:54px}
 .ticket{background:var(--card);border-radius:20px;text-align:center;-webkit-mask:radial-gradient(circle 11px at 0 var(--cut),#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 11px at 100% var(--cut),#0000 98%,#000) right/51% 100% no-repeat;mask:radial-gradient(circle 11px at 0 var(--cut),#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 11px at 100% var(--cut),#0000 98%,#000) right/51% 100% no-repeat;--cut:228px}
 .top{height:228px;display:flex;flex-direction:column;justify-content:center;gap:10px;border-bottom:2px dashed var(--line);margin:0 22px}
-.top .num{font-size:112px}.top .num.long{font-size:72px}.top p{color:var(--soft);font-weight:600}.top .num small{font-size:.38em;font-weight:inherit;letter-spacing:0;margin:0 .06em}.top #pax.wait{color:var(--ink);font-size:18px}
+.top .num{font-size:112px}.top .num.long{font-size:72px}.top p{color:var(--soft);font-weight:600}
 .state{padding:22px}.state p:empty{display:none}.state b{display:block;font-size:26px;line-height:1.15;letter-spacing:-.01em;margin-bottom:6px}.state p{color:var(--soft)}
 #quit{display:grid;gap:10px;text-align:center}#other,#again{color:var(--ink)}
 .count{font-size:52px;margin:6px 0 10px}
@@ -38,14 +38,14 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <script src="config.js"></script><script src="lang.js"></script>
 <script>
 const T={id:{title:'Cek nomor antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',yours:'Nomor antrian Anda',other:'Cek nomor HP lain',pax:n=>n+' orang',
- ahead:n=>n?n+' nomor sebelum Anda':'Anda berikutnya',placeL:'Posisi Anda di antrian',place:n=>[['ke-'],String(n)],ticket:n=>'Nomor antrian '+n,
+ ahead:n=>n?n+' nomor sebelum Anda':'Anda berikutnya',placeL:'Posisi Anda di antrian',
  called:'Giliran Anda! Silakan masuk',calledS:'Tunjukkan nomor ini ke staf. Jika waktunya habis, nomor Anda hangus.',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu nomor Anda hangus.',noshow:'Nomor Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Nomor Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Nomor Anda sudah selesai digunakan.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
  ask:'Dapatkan notifikasi saat giliran Anda hampir tiba dan saat dipanggil.',enable:'Aktifkan notifikasi',on:'Notifikasi aktif di HP ini',onS:'Halaman ini boleh ditutup.',
  blocked:'Notifikasi diblokir di browser ini. Izinkan lewat pengaturan situs, atau biarkan halaman ini terbuka.',none:'Browser ini tidak mendukung notifikasi. Biarkan halaman ini terbuka, atau buka lewat Chrome.',
  ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, masukkan nomor HP lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
  e:{notfound:'Saat ini tidak ada antrian dengan nomor HP ini. Jika nomor antrian Anda sudah dipanggil, silakan temui staf kami.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
 en:{title:'Check your queue number',phone:'The phone number you gave our staff',check:'Show my place',yours:'Your queue number',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
- ahead:n=>n?n+(n==1?' number':' numbers')+' before you':'You are next',placeL:'Your place in the queue',place:n=>[String(n),[n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th']],ticket:n=>'Queue number '+n,
+ ahead:n=>n?n+(n==1?' number':' numbers')+' before you':'You are next',placeL:'Your place in the queue',
  called:"It's your turn! Please come in",calledS:'Show this number to our staff. If the time runs out, your number expires.',late:'Please come in now',lateS:'Your time is almost up. After that, your number expires.',noshow:'Your number has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my queue number',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',closed:"You don't have a queue number",closedS:'Your number has been used.',cancelled:'Queue number cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
  ask:'Get a notification when your turn is close and when you are called.',enable:'Turn on notifications',on:'Notifications are on for this phone',onS:'You can close this page.',
  blocked:'Notifications are blocked in this browser. Allow them in the site settings, or keep this page open.',none:'This browser does not support notifications. Keep this page open, or open it in Chrome.',
@@ -67,10 +67,10 @@ function draw(){
  document.querySelectorAll('[data-t]').forEach(n=>put(n,t()[n.dataset.t]));
  $('find').hidden=!!id;const closed=!!id&&S?.type==='none';$('none').hidden=$('again').hidden=!closed;$('view').hidden=!S||!id||closed;paint();
  if(!S||!id||closed)return;
- // waiting: the big number is the place in line (3rd, 2nd, 1st). Once called it is the queue number staff call out.
- const wait=S.status==='waiting',place=wait?t().place(S.ahead+1):[S.number];put($('topL'),wait?t().placeL:t().yours);
- $('number').replaceChildren(...place.map(x=>typeof x==='string'?x:el('small',x[0])));$('number').classList.toggle('long',!wait&&S.number.length>3);
- put($('pax'),(wait?t().ticket(S.number)+' · ':'')+t().pax(S.pax));$('pax').className=wait?'wait':'';
+ // waiting: the big number is the place in line (3, 2, 1). Once called it is the queue number staff call out.
+ const wait=S.status==='waiting';put($('topL'),wait?t().placeL:t().yours);
+ $('number').textContent=wait?S.ahead+1:S.number;$('number').classList.toggle('long',!wait&&S.number.length>3);
+ put($('pax'),t().pax(S.pax));
  $('count').hidden=S.status!=='called';
  if(S.status==='waiting'){put($('big'),t().ahead(S.ahead));put($('small'),'')}
  else{put($('big'),t()[S.status]);put($('small'),t()[S.status+'S'])}
