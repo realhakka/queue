@@ -14,10 +14,10 @@ form{display:grid;gap:14px}h1{font-size:30px;line-height:1.1;letter-spacing:-.02
 form input{min-height:56px;font-size:20px}form button{min-height:54px}
 .ticket{background:var(--card);border-radius:20px;text-align:center;-webkit-mask:radial-gradient(circle 11px at 0 var(--cut),#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 11px at 100% var(--cut),#0000 98%,#000) right/51% 100% no-repeat;mask:radial-gradient(circle 11px at 0 var(--cut),#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 11px at 100% var(--cut),#0000 98%,#000) right/51% 100% no-repeat;--cut:228px}
 .top{height:228px;display:flex;flex-direction:column;justify-content:center;gap:10px;border-bottom:2px dashed var(--line);margin:0 22px}
-.top .num{font-size:112px}.top .num.long{font-size:72px}.top p{color:var(--soft);font-weight:600}
+.top .num{font-size:112px}.top :empty{display:none}.top #turn{font-size:28px;line-height:1.2;letter-spacing:-.01em}.top .count{font-size:64px;margin:0}.top p{color:var(--soft);font-weight:600}
 .state{padding:22px}.state p:empty{display:none}.state b{display:block;font-size:26px;line-height:1.15;letter-spacing:-.01em;margin-bottom:6px}.state p{color:var(--soft)}
 #quit{display:grid;gap:10px;text-align:center}#other,#again{color:var(--ink)}
-.count{font-size:52px;margin:6px 0 10px}
+.state b{overflow-wrap:anywhere}#pax2+#small:not(:empty){margin-top:10px}
 .notif{background:var(--card);border-radius:16px;padding:18px;display:grid;gap:12px}
 .notif ol{margin:0;padding-left:20px}.on{color:var(--ok);font-weight:700}
 
@@ -29,7 +29,7 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <section id="none" class="ticket" hidden style="-webkit-mask:none;mask:none;padding:44px 24px"><div class="state" style="padding:0"><b data-t="closed"></b><p data-t="closedS"></p></div></section>
 <button class="quiet" id="again" data-t="other" hidden></button>
 <section id="view" hidden style="display:grid;gap:16px">
-<div class="ticket"><div class="top"><p id="topL"></p><div class="num" id="number"></div><p id="pax"></p></div><div class="state" aria-live="polite"><b id="big"></b><div class="num count" id="count" hidden></div><p id="small"></p></div></div>
+<div class="ticket"><div class="top"><p id="topL"></p><b id="turn" role="status"></b><div class="num" id="number"></div><div class="num count" id="count" hidden></div><p id="pax"></p></div><div class="state" aria-live="polite"><b id="big"></b><p id="pax2"></p><p id="small"></p></div></div>
 <div class="notif" id="notif"></div>
 <div id="quit"></div>
 <button class="quiet" id="other" data-t="other"></button></section>
@@ -40,20 +40,20 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 // Phone boxes: digits only, 13 at most. +62 8… and 62 8… become 08…; other countries keep their +. (Kept in the page, not lang.js: browsers hold on to old copies of that file.)
 const tidyPhone=s=>{s=String(s).trim();s=((s[0]==='+'?'+':'')+s.replace(/\D/g,'')).replace(/^\+?620?(?=8)/,'0');return s.slice(0,s[0]==='+'?14:13)};
 document.querySelectorAll('input[type=tel]').forEach(n=>n.addEventListener('input',()=>{const v=tidyPhone(n.value);if(v!==n.value)n.value=v}));
-const T={id:{title:'Cek nomor antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',yours:'Nomor antrian Anda',other:'Cek nomor HP lain',pax:n=>n+' orang',
+const T={id:{title:'Cek antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',other:'Cek nomor HP lain',pax:n=>n+' orang',
  ahead:n=>n?n+' nomor sebelum Anda':'Anda berikutnya',placeL:'Posisi Anda di antrian',
- called:'Giliran Anda! Silakan masuk',calledS:'Tunjukkan nomor ini ke staf. Jika waktunya habis, nomor Anda hangus.',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu nomor Anda hangus.',noshow:'Nomor Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Nomor Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Nomor Anda sudah selesai digunakan.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
+ called:'Giliran Anda! Silakan masuk',calledS:'',left:'menit tersisa',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu antrian Anda hangus.',noshow:'Antrian Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Antrian Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Giliran Anda sudah selesai.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
  ask:'Dapatkan notifikasi saat giliran Anda hampir tiba dan saat dipanggil.',enable:'Aktifkan notifikasi',on:'Notifikasi aktif di HP ini',onS:'Halaman ini boleh ditutup.',
  blocked:'Notifikasi diblokir di browser ini. Izinkan lewat pengaturan situs, atau biarkan halaman ini terbuka.',none:'Browser ini tidak mendukung notifikasi. Biarkan halaman ini terbuka, atau buka lewat Chrome.',
  ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, masukkan nomor HP lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
- e:{notfound:'Saat ini tidak ada antrian dengan nomor HP ini. Jika nomor antrian Anda sudah dipanggil, silakan temui staf kami.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
-en:{title:'Check your queue number',phone:'The phone number you gave our staff',check:'Show my place',yours:'Your queue number',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
+ e:{notfound:'Saat ini tidak ada antrian dengan nomor HP ini. Jika Anda sudah dipanggil, silakan temui staf kami.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
+en:{title:'Check your place in the queue',phone:'The phone number you gave our staff',check:'Show my place',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
  ahead:n=>n?n+(n==1?' number':' numbers')+' before you':'You are next',placeL:'Your place in the queue',
- called:"It's your turn! Please come in",calledS:'Show this number to our staff. If the time runs out, your number expires.',late:'Please come in now',lateS:'Your time is almost up. After that, your number expires.',noshow:'Your number has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my queue number',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',closed:"You don't have a queue number",closedS:'Your number has been used.',cancelled:'Queue number cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
+ called:"It's your turn! Please come in",calledS:'',left:'minutes left',late:'Please come in now',lateS:'Your time is almost up. After that, your place expires.',noshow:'Your place has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my place',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',closed:'You are not in the queue',closedS:'Your turn is complete.',cancelled:'Your place is cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
  ask:'Get a notification when your turn is close and when you are called.',enable:'Turn on notifications',on:'Notifications are on for this phone',onS:'You can close this page.',
  blocked:'Notifications are blocked in this browser. Allow them in the site settings, or keep this page open.',none:'This browser does not support notifications. Keep this page open, or open it in Chrome.',
  ios:'To receive notifications on an iPhone:',ios1:'Open this page in Safari and tap the Share button',ios2:'Choose "Add to Home Screen"',ios3:'Open it from the new icon, enter your phone number again, then turn on notifications',iosS:'Or simply keep this page open.',
- e:{notfound:"There is currently no queue number under this phone number. If your number has already been called, please see our staff.",phone:'The phone number is incomplete.',slow:'Too many attempts. Try again in a few minutes.'},err:'Could not connect. Try again.',failed:'Notifications could not be turned on. Try again, or keep this page open.'}};
+ e:{notfound:"There is currently no place in the queue under this phone number. If you have already been called, please see our staff.",phone:'The phone number is incomplete.',slow:'Too many attempts. Try again in a few minutes.'},err:'Could not connect. Try again.',failed:'Notifications could not be turned on. Try again, or keep this page open.'}};
 const $=i=>document.getElementById(i),store={get(k){try{return localStorage.getItem('rhq-'+k)}catch{}},set(k,v){try{v==null?localStorage.removeItem('rhq-'+k):localStorage.setItem('rhq-'+k,v)}catch{}}};
 // A QR from staff opens the guest's own number: .../queue/#n=<code>
 const scanned=()=>/^#n=([0-9a-f]{32})$/.exec(location.hash)?.[1];
@@ -72,13 +72,10 @@ function draw(){
  document.querySelectorAll('[data-t]').forEach(n=>put(n,t()[n.dataset.t]));
  $('find').hidden=!!id;const closed=!!id&&S?.type==='none';$('none').hidden=$('again').hidden=!closed;$('view').hidden=!S||!id||closed;paint();
  if(!S||!id||closed)return;
- // waiting: the big number is the place in line (3, 2, 1). Once called it is the queue number staff call out.
- const wait=S.status==='waiting';put($('topL'),wait?t().placeL:t().yours);
- $('number').textContent=wait?S.ahead+1:S.number;$('number').classList.toggle('long',!wait&&S.number.length>3);
- put($('pax'),t().pax(S.pax));
- $('count').hidden=S.status!=='called';
- if(S.status==='waiting'){put($('big'),t().ahead(S.ahead));put($('small'),'')}
- else{put($('big'),t()[S.status]);put($('small'),t()[S.status+'S'])}
+ // waiting: only the place in line (3, 2, 1). Once called: no number at all, just the message, the time left and the guest's name.
+ const wait=S.status==='waiting';put($('topL'),wait?t().placeL:'');$('number').textContent=wait?S.ahead+1:'';
+ put($('pax'),wait?t().pax(S.pax):'');put($('pax2'),wait?'':t().pax(S.pax));$('count').hidden=S.status!=='called';
+ put($('turn'),wait?'':t()[S.status]);put($('big'),wait?t().ahead(S.ahead):S.name||'');put($('small'),wait?'':t()[S.status+'S']);
  const N=$('notif');N.replaceChildren();N.hidden=!['waiting','called'].includes(S.status);
  if(subbed&&S.push)N.append(el('span',t().on,'on'),el('span',t().onS));
  else if(ios&&!navigator.standalone){const o=el('ol');[1,2,3].forEach(i=>o.append(el('li',t()['ios'+i])));N.append(el('strong',t().ios),o,el('span',t().iosS))}
@@ -98,7 +95,7 @@ function mood(){if(!S||!id||S.type==='none')return'';const now=Date.now()+skew;
 function paint(){const m=mood();if(document.body.className!==m)document.body.className=m;return m}
 let asking=false;
 async function giveUp(){asking=false;try{take(await post('cancel',{id}))}catch(e){connect()}}
-function tick(){const m=paint();if(S?.status!=='called')return;$('count').hidden=m==='expired';put($('big'),t()[m==='called'?'called':m==='late'?'late':'noshow']);put($('small'),m==='late'?t().lateS:m==='expired'?t().noshowS:t().calledS);const s=Math.max(0,Math.ceil((S.deadline-Date.now()-skew)/1000));$('count').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function tick(){const m=paint();if(S?.status!=='called')return;$('count').hidden=m==='expired';const w=t()[m==='called'?'called':m==='late'?'late':'noshow'];if($('turn').textContent!==w)put($('turn'),w);put($('pax'),m==='expired'?'':t().left);put($('small'),m==='late'?t().lateS:m==='expired'?t().noshowS:t().calledS);const s=Math.max(0,Math.ceil((S.deadline-Date.now()-skew)/1000));$('count').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 setInterval(tick,1000);
 function ring(){navigator.vibrate?.([400,150,400,150,400]);if(!audio)return;audio.resume?.();[0,.35,.7,1.4,1.75,2.1].forEach((d,i)=>{const o=audio.createOscillator(),g=audio.createGain(),at=audio.currentTime+d;o.frequency.value=i%3===2?1175:880;o.connect(g).connect(audio.destination);g.gain.setValueAtTime(.35,at);g.gain.exponentialRampToValueAtTime(.001,at+.32);o.start(at);o.stop(at+.33)})}
 document.addEventListener('pointerdown',()=>{try{audio??=new(window.AudioContext||webkitAudioContext)();audio.resume()}catch{}});

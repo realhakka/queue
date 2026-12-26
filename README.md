@@ -24,6 +24,7 @@ If the Worker gets a different address, change it in `config.js`. If the pages m
 - **Printed tickets:** the QR pop-up has "Print ticket", for 58 or 80 mm receipt printers installed on the staff device. Tick "Always print automatically" to print after each new guest.
 - **Hidden buttons:** WhatsApp and Edit are switched off in `staff.html`; change `SHOW` to bring them back.
 - **Checking a number:** guests type their full phone number, or scan their QR.
+- **Numbers and names:** guests only see their place in line, then their name once called. The queue number is for staff and reports, so call guests by name.
 - **Phone numbers:** erased from the database as soon as the guest arrives, cancels or becomes a no-show. Staff can still see it while the guest is waiting or called.
 - **New day:** the queue clears at 04:00 WIB, with any phone numbers left. The report keeps the number, name, pax, status and times for 90 days.
 - **Late guests:** the guest screen turns red after 10 minutes. After 15 it turns grey, the guest is marked as a no-show and the table is released. Staff can still mark them as arrived, or put them back behind 6 groups.
