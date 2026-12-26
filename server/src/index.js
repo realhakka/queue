@@ -177,6 +177,7 @@ export class Queue extends DurableObject {
   }
   guestView(e) {
     if (!e) return { type: 'gone' };
+    if (e.status === 'arrived' || e.status === 'left') return { type: 'none', id: e.id, now: Date.now() };   // seated: the number is closed
     const last = [...this.entries.values()].filter((x) => x.lastCall).sort((a, b) => b.lastCall - a.lastCall)[0];
     return {
       type: 'guest', now: Date.now(), id: e.id, number: e.number, pax: e.pax, status: e.status, missed: e.missed,
