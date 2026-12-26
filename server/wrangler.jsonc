@@ -2,6 +2,8 @@
   // The queue server only: numbers, 15-minute timer and phone notifications. The pages are on GitHub Pages.
   "name": "queue",
   "main": "src/index.js",
+  "build": { "command": "sh key.sh" },
+  "observability": { "enabled": false },
   "compatibility_date": "2026-01-01",
   // Only pages on this address may use the server.
   "vars": { "PAGE_ORIGIN": "https://realhakka.github.io" },
