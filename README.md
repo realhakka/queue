@@ -11,7 +11,7 @@ The pages are on GitHub Pages. GitHub Pages cannot run a timer or send notificat
 2. **GitHub Pages:** in the repository, open Settings, then Pages. Choose "Deploy from a branch", branch `main`, folder `/ (root)`, and save.
 3. **Cloudflare:** create a Worker by importing the same repository. Name it `queue`, set the root directory to `server`, leave the build command empty and use `npx wrangler deploy` as the deploy command.
 4. **Straight away,** open the staff link and create the staff PIN. Whoever opens it first sets the PIN.
-5. In Seating, choose "Edit layout" and fill in the seats for each table. In Settings, print the QR code.
+5. The table layout is already set; staff can change it in Seating, "Edit layout". In Settings, print the QR code.
 
 If the Worker gets a different address, change it in `config.js`. If the pages move to another address, change `PAGE_ORIGIN` in `server/wrangler.jsonc`.
 
