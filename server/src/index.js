@@ -1,0 +1,398 @@
+import { DurableObject } from 'cloudflare:workers';
+import { newVapid, validSub, sendPush } from './push.js';
+
+const UTC_OFFSET = 7;      // Jakarta (WIB)
+const DAY_STARTS_AT = 4;   // a new queue day starts at 04:00, so late-night guests stay on the same day
+const HOUR = 3600e3;
+const KEEP_DAYS = 90;       // report history; phone numbers are never kept in it
+
+export default {
+  async fetch(req, env) {
+    // The pages live on GitHub, so only that address may call this server.
+    const from = req.headers.get('Origin');
+    if (!new URL(req.url).pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
+    if (from && from !== env.PAGE_ORIGIN) return new Response('Forbidden', { status: 403 });
+    const cors = { 'Access-Control-Allow-Origin': env.PAGE_ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const res = await env.QUEUE.get(env.QUEUE.idFromName('main'), { locationHint: 'apac' }).fetch(req);
+    if (res.status === 101) return res;
+    const out = new Response(res.body, res);
+    for (const k in cors) out.headers.set(k, cors[k]);
+    return out;
+  },
+};
+
+const dayNo = (t = Date.now()) => Math.floor((t + (UTC_OFFSET - DAY_STARTS_AT) * HOUR) / (24 * HOUR));
+const dayEnd = (d) => (d + 1) * 24 * HOUR - (UTC_OFFSET - DAY_STARTS_AT) * HOUR;
+const rid = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const json = (o, status = 200) => Response.json(o, { status, headers: { 'Cache-Control': 'no-store' } });
+const str = (v, n) => String(v ?? '').trim().slice(0, n);
+const clamp = (v, a, b, d) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, Math.round(+v))) : d);
+class Oops extends Error {}
+const need = (ok, code) => { if (!ok) throw new Oops(code); };
+
+// 0812…, 812…, +62 812…, 62812… all become 62812…
+export function phoneKey(raw) {
+  const s = String(raw ?? '').trim();
+  let d = s.replace(/\D/g, '');
+  if (s.startsWith('+')) { /* already international */ }
+  else if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = '62' + d.slice(1);
+  else if (d.startsWith('8')) d = '62' + d;
+  if (d.startsWith('620')) d = '62' + d.slice(3);
+  return d.length >= 8 && d.length <= 15 ? d : '';
+}
+
+const MSG = {
+  id: {
+    called: (e, c) => [`Nomor ${e.number}: giliran Anda`, `Meja Anda siap. Silakan masuk dalam ${c.minutes} menit.`],
+    recall: (e) => [`Nomor ${e.number}: dipanggil lagi`, 'Kami masih menunggu Anda. Silakan segera masuk.'],
+    near: (e, c, n) => [`Nomor ${e.number}: sebentar lagi giliran Anda`, n ? `Tinggal ${n} antrian sebelum Anda. Mohon bersiap di sekitar outlet.` : 'Anda antrian berikutnya. Mohon bersiap di sekitar outlet.'],
+    late: (e, c) => [`Nomor ${e.number}: segera masuk`, `Sisa ${c.minutes - c.warn} menit. Setelah itu nomor Anda hangus.`],
+    noshow: (e, c) => [`Nomor ${e.number}: sudah hangus`, `Anda belum datang dalam ${c.minutes} menit. Jika Anda sudah di outlet, silakan hubungi staf.`],
+    back: (e, c, n) => [`Nomor ${e.number}: kembali ke antrian`, `Ada ${n} antrian sebelum Anda.`],
+  },
+  en: {
+    called: (e, c) => [`Number ${e.number}: your turn`, `Your table is ready. Please come in within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}.`],
+    recall: (e) => [`Number ${e.number}: calling again`, 'We are still waiting for you. Please come in now.'],
+    near: (e, c, n) => [`Number ${e.number}: almost your turn`, n ? `${n} ${n === 1 ? 'group' : 'groups'} before you. Please stay near the outlet.` : 'You are next. Please stay near the outlet.'],
+    late: (e, c) => [`Number ${e.number}: please come in now`, `${c.minutes - c.warn} ${c.minutes - c.warn === 1 ? 'minute' : 'minutes'} left. After that, your number expires.`],
+    noshow: (e, c) => [`Number ${e.number}: expired`, `You did not arrive within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}. If you are at the outlet, please speak to our staff.`],
+    back: (e, c, n) => [`Number ${e.number}: back in the queue`, `${n} ${n === 1 ? 'group' : 'groups'} before you.`],
+  },
+};
+
+const SAMPLE = [
+  ['1', 2, 60, 60, 'round'], ['2', 2, 240, 60, 'round'], ['3', 2, 420, 60, 'round'],
+  ['4', 4, 60, 240, 'square'], ['5', 4, 240, 240, 'square'], ['6', 4, 420, 240, 'square'],
+  ['7', 6, 640, 60, 'wide'], ['8', 6, 640, 240, 'wide'], ['9', 8, 640, 420, 'wide'],
+].map(([label, seats, x, y, shape], i) => ({ id: 't' + i, label, seats, x, y, shape, area: 'Indoor' }));
+
+export class Queue extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.fails = new Map();
+    this.events = [];
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    ctx.blockConcurrencyWhile(async () => {
+      const s = ctx.storage;
+      this.cfg = { name: 'Real Hakka', minutes: 15, warn: 10, back: 6, near: 3, ...(await s.get('cfg')) };
+      this.tables = (await s.get('tables')) ?? SAMPLE;
+      this.busy = (await s.get('busy')) ?? [];          // walk-in tables marked by hand
+      this.sessions = (await s.get('sessions')) ?? {};
+      this.day = (await s.get('day')) ?? dayNo();
+      this.vapid = await s.get('vapid');
+      if (!this.vapid) await s.put('vapid', (this.vapid = await newVapid()));
+      this.entries = new Map([...(await s.list({ prefix: 'e:' })).values()].map((e) => [e.id, e]));
+    });
+  }
+
+  // ---------- queue helpers ----------
+  save(e) { this.entries.set(e.id, e); this.ctx.storage.put('e:' + e.id, e); }
+  waiting() { return [...this.entries.values()].filter((e) => e.status === 'waiting').sort((a, b) => a.pos - b.pos); }
+  ahead(e) { return this.waiting().findIndex((x) => x.id === e.id); }
+  get(id) { const e = this.entries.get(String(id)); need(e, 'gone'); return e; }
+
+  notify(e, kind, n) {
+    if (!e.subs.length) return;
+    const jobs = e.subs.map(async (s) => {
+      const [title, body] = MSG[s.lang === 'id' ? 'id' : 'en'][kind](e, this.cfg, n);
+      return (await sendPush(this.vapid, s, { title, body, kind }, this.origin || 'https://example.com')) ? null : s.endpoint;
+    });
+    this.ctx.waitUntil(Promise.all(jobs).then((dead) => {
+      dead = dead.filter(Boolean);
+      const cur = this.entries.get(e.id);
+      if (!dead.length || !cur) return;
+      cur.subs = cur.subs.filter((s) => !dead.includes(s.endpoint));
+      this.save(cur); this.broadcast();
+    }));
+  }
+
+  // "3 numbers before": the called number is 3 places before the guest = 2 groups still in between.
+  notifyNear(skip) {
+    this.waiting().slice(0, this.cfg.near).forEach((e, i) => {
+      if (e.nearSent || e.id === skip) return;
+      e.nearSent = true; this.save(e); this.notify(e, 'near', i);
+    });
+  }
+
+  // What the report keeps: no phone number.
+  record(e) {
+    const status = { arrived: 'seated', left: 'seated', noshow: 'noshow', cancelled: 'cancelled' }[e.status] || 'open';
+    return { number: e.number, name: e.name, pax: e.pax, status, by: status === 'cancelled' ? e.by || 'staff' : null, added: e.addedAt, called: e.calledAt || null, ended: status === 'open' ? null : e.endAt || null };
+  }
+  close(e, status, by) { Object.assign(e, { status, by: by || null, endAt: Date.now() }); }
+
+  // Runs before every request and on the alarm: day reset, the 10-minute warning and the 15-minute limit.
+  sweep() {
+    const now = Date.now();
+    let changed = false;
+    if (dayNo(now) !== this.day) {
+      if (this.entries.size) this.ctx.storage.put('h:' + this.day, [...this.entries.values()].map((e) => this.record(e)));
+      for (const id of this.entries.keys()) this.ctx.storage.delete('e:' + id);
+      for (let d = this.day - KEEP_DAYS; d <= dayNo(now) - KEEP_DAYS; d++) this.ctx.storage.delete('h:' + d);
+      this.entries.clear(); this.busy = []; this.day = dayNo(now);
+      this.ctx.storage.put({ busy: this.busy, day: this.day });
+      changed = true;
+    }
+    for (const e of this.entries.values()) {
+      if (e.status !== 'called') continue;
+      if (now >= e.calledAt + this.cfg.minutes * 60e3) {
+        this.close(e, 'noshow'); e.missed++; e.tables = [];
+        this.save(e); this.notify(e, 'noshow');
+        this.events.push({ kind: 'noshow', number: e.number, name: e.name });
+        changed = true;
+      } else if (!e.warned && now >= e.calledAt + this.cfg.warn * 60e3) {
+        e.warned = true; this.save(e); this.notify(e, 'late');
+        changed = true;
+      }
+    }
+    if (changed) this.broadcast();
+    this.arm();
+  }
+  arm() {
+    const t = [...this.entries.values()].filter((e) => e.status === 'called').map((e) => e.calledAt + (e.warned ? this.cfg.minutes : this.cfg.warn) * 60e3);
+    const at = Math.min(dayEnd(this.day), ...t);
+    if (at !== this.alarmAt) this.ctx.storage.setAlarm((this.alarmAt = at));
+  }
+  alarm() { this.alarmAt = null; this.sweep(); }
+
+  // ---------- views ----------
+  staffView() {
+    return {
+      type: 'staff', now: Date.now(), events: this.events, cfg: this.publicCfg(), pinLocked: !!this.env.STAFF_PIN,
+      tables: this.tables, busy: this.busy,
+      entries: [...this.entries.values()].map(({ subs, ...e }) => ({ ...e, push: subs.length })),
+    };
+  }
+  guestView(e) {
+    if (!e) return { type: 'gone' };
+    const last = [...this.entries.values()].filter((x) => x.lastCall).sort((a, b) => b.lastCall - a.lastCall)[0];
+    return {
+      type: 'guest', now: Date.now(), id: e.id, number: e.number, pax: e.pax, status: e.status, missed: e.missed,
+      ahead: e.status === 'waiting' ? this.ahead(e) : null, near: this.cfg.near,
+      deadline: e.status === 'called' ? e.calledAt + this.cfg.minutes * 60e3 : null,
+      warnAt: e.status === 'called' ? e.calledAt + this.cfg.warn * 60e3 : null, by: e.by || null,
+      lastCall: e.lastCall, lastNumber: last?.number ?? null, minutes: this.cfg.minutes, push: e.subs.length > 0,
+    };
+  }
+  publicCfg() { const { name, minutes, warn, back, near } = this.cfg; return { name, minutes, warn, back, near }; }
+  push1(ws, view) { try { ws.send(JSON.stringify(view)); } catch { /* closing */ } }
+  broadcast() {
+    const staff = this.staffView();
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (a?.staff && this.sessions[a.staff]) this.push1(ws, staff);
+      else if (a?.guest) this.push1(ws, this.guestView(this.entries.get(a.guest)));
+    }
+    this.events = [];
+  }
+
+  // ---------- requests ----------
+  tooMany(req, kind, max) {
+    let ip = req.headers.get('CF-Connecting-IP') || 'x';
+    if (ip.includes(':')) ip = ip.split(':').slice(0, 4).join(':');
+    const k = kind + ip, now = Date.now();
+    if (this.fails.size > 5000) this.fails.clear();
+    const f = (this.fails.get(k) || []).filter((t) => now - t < 600e3);
+    this.fails.set(k, f);
+    need(f.length < max, 'slow');
+    return () => f.push(now);
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url), path = url.pathname.slice(5);
+    this.origin = this.env.PAGE_ORIGIN.replace(/^http:/, 'https:');
+    this.sweep();
+    try {
+      if (path === 'ws') {
+        need(req.headers.get('Upgrade') === 'websocket', 'bad');
+        const [a, b] = Object.values(new WebSocketPair());
+        this.ctx.acceptWebSocket(b);
+        return new Response(null, { status: 101, webSocket: a });
+      }
+      if (path === 'info') return json({ name: this.cfg.name, vapid: this.vapid.pub, setup: !this.cfg.pin && !this.env.STAFF_PIN });
+      need(req.method === 'POST', 'bad');
+      const text = await req.text();
+      need(text.length < 100000, 'bad');
+      let b; try { b = JSON.parse(text); } catch { need(false, 'bad'); }
+      need(b && typeof b === 'object', 'bad');
+
+      if (path === 'lookup') {
+        const fail = this.tooMany(req, 'l', 60);
+        const p = phoneKey(b.phone);
+        need(p, 'phone');
+        const live = (e) => (e.status === 'waiting' || e.status === 'called' ? 1 : 0);
+        const e = [...this.entries.values()].filter((x) => x.phone === p).sort((x, y) => live(y) - live(x) || y.addedAt - x.addedAt)[0];
+        if (!e) { fail(); need(false, 'notfound'); }
+        return json(this.guestView(e));
+      }
+      if (path === 'subscribe') {
+        const e = this.get(b.id);
+        need(validSub(b.sub), 'bad');
+        const s = { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth }, lang: b.lang === 'id' ? 'id' : 'en' };
+        // A phone follows one queue number at a time.
+        for (const o of this.entries.values()) {
+          if (o !== e && o.subs.some((x) => x.endpoint === s.endpoint)) { o.subs = o.subs.filter((x) => x.endpoint !== s.endpoint); this.save(o); }
+        }
+        e.subs = [...e.subs.filter((x) => x.endpoint !== s.endpoint), s].slice(-4);
+        this.save(e); this.broadcast();
+        return json({ ok: true });
+      }
+      if (path === 'cancel') {   // the guest gives up their place
+        const e = this.get(b.id);
+        need(['waiting', 'called'].includes(e.status), 'changed');
+        this.close(e, 'cancelled', 'guest'); e.tables = [];
+        this.save(e); this.notifyIfRunning(); this.arm();
+        this.events.push({ kind: 'cancelled', number: e.number, name: e.name });
+        this.broadcast();
+        return json(this.guestView(e));
+      }
+      if (path === 'login') {
+        const fail = this.tooMany(req, 'p', 10), pin = str(b.pin, 50);
+        if (this.env.STAFF_PIN) { if (pin !== String(this.env.STAFF_PIN)) { fail(); need(false, 'pin'); } }
+        else if (!this.cfg.pin) await this.setPin(pin, b.name);
+        else if ((await sha(this.cfg.salt + pin)) !== this.cfg.pin) { fail(); need(false, 'pin'); }
+        return json({ token: this.newSession() });
+      }
+      const tok = (req.headers.get('Authorization') || '').replace('Bearer ', '');
+      if (!Object.hasOwn(this.sessions, tok)) return json({ error: 'login' }, 401);
+      if (path === 'pin') {
+        need(!this.env.STAFF_PIN, 'bad');
+        const pin = str(b.pin, 50);
+        need(pin.length >= 6, 'pinshort');
+        const salt = rid(), hash = await sha(salt + pin);
+        Object.assign(this.cfg, { salt, pin: hash });
+        this.ctx.storage.put('cfg', this.cfg);
+        this.sessions = {};
+        for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.staff) ws.close(4001, 'login');
+        return json({ token: this.newSession() });
+      }
+      if (path === 'report') {
+        const num = (v) => { const t = Date.parse(str(v, 10) + 'T00:00:00Z'); need(Number.isFinite(t), 'bad'); return t / (24 * HOUR); };
+        const from = Math.max(num(b.from), this.day - KEEP_DAYS + 1), to = Math.min(num(b.to), this.day), keys = [];
+        for (let d = from; d <= to; d++) keys.push('h:' + d);
+        const past = keys.length ? await this.ctx.storage.get(keys) : new Map();
+        const days = keys.map((k) => [+k.slice(2), +k.slice(2) === this.day ? [...this.entries.values()].map((e) => this.record(e)) : past.get(k) || []]);
+        return json({ days: days.map(([d, rows]) => ({ date: new Date(d * 24 * HOUR).toISOString().slice(0, 10), rows })) });
+      }
+      if (path === 'do') {
+        const out = this.act(b) || {};
+        this.arm(); this.broadcast();
+        return json({ ok: true, ...out });
+      }
+      need(false, 'bad');
+    } catch (e) {
+      if (e instanceof Oops) return json({ error: e.message }, e.message === 'slow' ? 429 : 400);
+      console.log(e.stack); return json({ error: 'server' }, 500);
+    }
+  }
+  async setPin(pin, name) {
+    need(pin.length >= 6, 'pinshort');
+    const salt = rid(), hash = await sha(salt + pin);
+    need(!this.cfg.pin, 'pin'); // someone else finished setup first
+    Object.assign(this.cfg, { salt, pin: hash, name: str(name, 60) || this.cfg.name });
+    this.ctx.storage.put('cfg', this.cfg);
+  }
+  newSession() {
+    const t = rid();
+    const keep = Object.entries(this.sessions).filter(([, at]) => Date.now() - at < 90 * 24 * HOUR).sort((a, b) => b[1] - a[1]).slice(0, 29);
+    this.sessions = { ...Object.fromEntries(keep), [t]: Date.now() };
+    this.ctx.storage.put('sessions', this.sessions);
+    return t;
+  }
+
+  // ---------- staff actions (all synchronous, so two devices can't clash) ----------
+  act(b) {
+    const is = (e, ...s) => need(s.includes(e.status), 'changed');
+    const details = (self) => {
+      const number = str(b.number, 6).toUpperCase(), name = str(b.name, 60), phone = phoneKey(b.phone);
+      need(/^[A-Z0-9-]+$/.test(number), 'number'); need(name, 'name'); need(phone, 'phone');
+      need(Number.isInteger(+b.pax) && +b.pax >= 1 && +b.pax <= 99, 'pax');
+      for (const e of this.entries.values()) {
+        if (e.id === self) continue;
+        need(e.number !== number, 'dupnumber');
+        need(e.phone !== phone || !['waiting', 'called'].includes(e.status), 'dupphone');
+      }
+      return { number, name, phone, pax: +b.pax, babyChair: b.babyChair === true };
+    };
+    switch (b.action) {
+      case 'add': {
+        const w = this.waiting();
+        this.save({ id: rid(), ...details(), status: 'waiting', pos: w.length ? w.at(-1).pos + 1 : 1, addedAt: Date.now(), calledAt: 0, lastCall: 0, missed: 0, nearSent: false, tables: [], subs: [] });
+        return;
+      }
+      case 'edit': { const e = this.get(b.id); Object.assign(e, details(e.id)); return this.save(e); }
+      case 'call': {
+        const e = this.get(b.id); is(e, 'waiting');
+        e.status = 'called'; e.warned = false; e.calledAt = e.lastCall = Date.now();
+        this.save(e); this.notify(e, 'called'); this.notifyNear();
+        return;
+      }
+      case 'recall': { const e = this.get(b.id); is(e, 'called'); e.lastCall = Date.now(); this.save(e); return this.notify(e, 'recall'); }
+      case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; return this.save(e); }
+      case 'cancel': { const e = this.get(b.id); is(e, 'called', 'waiting'); this.close(e, 'cancelled', 'staff'); e.tables = []; this.save(e); return this.notifyIfRunning(); }
+      case 'left': { const e = this.get(b.id); is(e, 'arrived'); e.status = 'left'; e.tables = []; return this.save(e); }
+      case 'requeue': {   // a late guest goes behind the next few groups; any other undo goes back to the front
+        const e = this.get(b.id); is(e, 'called', 'arrived', 'cancelled', 'left', 'noshow');
+        for (const o of this.entries.values()) need(o === e || o.phone !== e.phone || !['waiting', 'called'].includes(o.status), 'dupphone');
+        const w = this.waiting(), late = e.status === 'noshow', i = late ? Math.min(this.cfg.back, w.length) : 0;
+        const pos = !w.length ? 1 : i === w.length ? w[i - 1].pos + 1 : i === 0 ? w[0].pos - 1 : (w[i - 1].pos + w[i].pos) / 2;
+        Object.assign(e, { status: 'waiting', calledAt: 0, endAt: 0, by: null, warned: false, pos });
+        if (late) { e.nearSent = false; this.notify(e, 'back', i); }
+        return this.save(e);
+      }
+      case 'assign': {
+        const e = this.get(b.id); is(e, 'waiting', 'called', 'arrived');
+        const ids = [...new Set(Array.isArray(b.tables) ? b.tables.map(String) : [])];
+        for (const t of ids) {
+          need(this.tables.some((x) => x.id === t), 'gone');
+          need(!this.busy.includes(t) && ![...this.entries.values()].some((o) => o !== e && o.tables.includes(t)), 'tabletaken');
+        }
+        e.tables = ids; return this.save(e);
+      }
+      case 'walkin': {
+        const t = String(b.table);
+        need(this.tables.some((x) => x.id === t), 'gone');
+        if (b.on) { need(![...this.entries.values()].some((o) => o.tables.includes(t)), 'tabletaken'); this.busy = [...new Set([...this.busy, t])]; }
+        else this.busy = this.busy.filter((x) => x !== t);
+        this.ctx.storage.put('busy', this.busy); return;
+      }
+      case 'layout': {
+        need(Array.isArray(b.tables) && b.tables.length <= 200, 'bad');
+        const seen = new Set();
+        const next = b.tables.map((t) => {
+          const o = { id: str(t.id, 40), label: str(t.label, 8), seats: clamp(t.seats, 1, 50, 2), x: clamp(t.x, 0, 980, 0), y: clamp(t.y, 0, 620, 0), shape: ['round', 'square', 'wide', 'tall'].includes(t.shape) ? t.shape : 'square', area: str(t.area, 30) || 'Indoor' };
+          need(o.id && o.label, 'label'); need(!seen.has(o.label.toLowerCase()), 'duplabel'); seen.add(o.label.toLowerCase());
+          return o;
+        });
+        const ids = new Set(next.map((t) => t.id));
+        need(ids.size === next.length, 'bad');
+        for (const e of this.entries.values()) if (e.tables.some((t) => !ids.has(t))) { e.tables = e.tables.filter((t) => ids.has(t)); this.save(e); }
+        this.tables = next; this.busy = this.busy.filter((t) => ids.has(t));
+        this.ctx.storage.put({ tables: this.tables, busy: this.busy }); return;
+      }
+      case 'settings': {
+        const minutes = clamp(b.minutes, 1, 120, 15);
+        Object.assign(this.cfg, { name: str(b.name, 60) || this.cfg.name, minutes, warn: clamp(b.warn, 0, minutes - 1, 0), back: clamp(b.back, 0, 50, 6), near: clamp(b.near, 1, 20, 3) });
+        this.ctx.storage.put('cfg', this.cfg); return;
+      }
+      default: need(false, 'bad');
+    }
+  }
+  notifyIfRunning() { if ([...this.entries.values()].some((e) => e.lastCall)) this.notifyNear(); }
+
+  // ---------- live connection ----------
+  webSocketMessage(ws, msg) {
+    this.sweep();
+    let m; try { m = JSON.parse(msg); } catch { return; }
+    if (typeof m?.staff === 'string') {
+      if (!Object.hasOwn(this.sessions, m.staff)) return ws.close(4001, 'login');
+      ws.serializeAttachment({ staff: m.staff }); this.push1(ws, this.staffView());
+    } else if (typeof m?.guest === 'string') {
+      ws.serializeAttachment({ guest: m.guest.slice(0, 64) }); this.push1(ws, this.guestView(this.entries.get(m.guest)));
+    }
+  }
+  webSocketClose(ws) { try { ws.close(); } catch { /* already closed */ } }
+}
