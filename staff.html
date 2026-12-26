@@ -57,7 +57,7 @@ legend{font-size:14px;font-weight:600;padding:0}.tick{display:flex;align-items:c
 <div class="page" id="queue"><div class="col">
 <button class="main" id="next"></button>
 <form class="panel" id="add"><h2 id="addh"></h2><div class="two"><label><span data-t="number"></span><input id="fnum" maxlength="6" autocomplete="off" required></label><label><span data-t="pax"></span><input id="fpax" type="number" inputmode="numeric" min="1" max="99" required></label></div>
-<label><span data-t="gname"></span><input id="fname" maxlength="60" autocomplete="off" required></label><label><span data-t="phone"></span><input id="fphone" type="tel" autocomplete="off" placeholder="0812 3456 7890" required></label>
+<label><span data-t="gname"></span><input id="fname" maxlength="60" autocomplete="off" required></label><label><span data-t="phone"></span><input id="fphone" type="tel" autocomplete="off" placeholder="081234567890" required></label>
 <fieldset><legend data-t="special"></legend><label class="tick"><input id="fbaby" type="checkbox"><span data-t="baby"></span></label></fieldset>
 <button class="main" id="addb"></button><button type="button" class="quiet" id="addx" data-t="cancelEdit" hidden></button><p class="err" id="aerr" role="alert"></p></form></div>
 <div class="col"><section id="called"></section><section id="noshow"></section><section id="waiting"></section><section id="arrived"></section><details id="done"><summary></summary><div></div></details></div></div>
@@ -192,7 +192,7 @@ function drawReport(){if(!R)return;const L=t().rp,rows=R.days.flatMap(d=>d.rows.
 // ---- forms
 function show(x){tab=x;if(x==='settings'){const c=D.cfg;$('sname').value=c.name;$('smin').value=c.minutes;$('swarn').value=c.warn;$('sback').value=c.back;$('snear').value=c.near;$('link').textContent=GUEST_LINK;$('qr').innerHTML=qrSvg(GUEST_LINK)}draw();if(x==='report')loadReport();scrollTo(0,0)}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
-function startEdit(e){editing=e.id;$('fnum').value=e.number;$('fpax').value=e.pax;$('fname').value=e.name;$('fphone').value=e.phone?'+'+e.phone:'';$('fbaby').checked=!!e.babyChair;$('aerr').textContent='';draw();$('add').scrollIntoView({block:'center'})}
+function startEdit(e){editing=e.id;$('fnum').value=e.number;$('fpax').value=e.pax;$('fname').value=e.name;$('fphone').value=e.phone?tidyPhone('+'+e.phone):'';$('fbaby').checked=!!e.babyChair;$('aerr').textContent='';draw();$('add').scrollIntoView({block:'center'})}
 function stopEdit(){editing=null;$('add').reset();$('fnum').value=suggested=suggest();$('aerr').textContent=''}
 $('addx').onclick=()=>{stopEdit();draw()};
 $('add').onsubmit=async e=>{e.preventDefault();$('aerr').textContent='';$('addb').disabled=true;const was=editing;
