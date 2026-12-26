@@ -65,14 +65,14 @@ const MSG = {
 
 // Real Hakka's floor: label, position, shape. Seats start empty (0) and are set in Seating > Edit layout.
 const FLOOR = [
-  ['A1', 850, 695, 'square'], ['A2', 700, 695, 'square'], ['A3', 565, 695, 'square'], ['A4', 410, 695, 'square'],
-  ['A5', 280, 695, 'square'], ['B1', 745, 535, 'round'], ['B2', 590, 535, 'round'], ['B3', 410, 535, 'round'],
-  ['B4', 235, 535, 'round'], ['B5', 235, 395, 'round'], ['B6', 410, 395, 'round'], ['B7', 590, 395, 'round'],
-  ['C1', 30, 710, 'square'], ['C2', 30, 605, 'square'], ['C3', 30, 515, 'square'], ['C4', 30, 410, 'square'],
-  ['C5', 30, 300, 'square'], ['C6', 30, 165, 'square'], ['C7', 30, 50, 'square'], ['D1', 785, 285, 'square'],
-  ['D2', 655, 285, 'square'], ['D3', 520, 285, 'square'], ['D4', 360, 285, 'square'], ['D5', 205, 285, 'square'],
-  ['D6', 205, 165, 'square'], ['D7', 360, 165, 'square'], ['D8', 520, 165, 'square'], ['VIP 1', 380, 5, 'large'],
-  ['VIP 2', 200, 5, 'large'],
+  ['A1', 867, 851, 'square'], ['A2', 720, 851, 'square'], ['A3', 573, 851, 'square'], ['A4', 425, 851, 'square'],
+  ['A5', 278, 851, 'square'], ['B1', 823, 659, 'round'], ['B2', 642, 659, 'round'], ['B3', 448, 659, 'round'],
+  ['B4', 267, 659, 'round'], ['B5', 267, 485, 'round'], ['B6', 448, 485, 'round'], ['B7', 642, 485, 'round'],
+  ['C1', 13, 851, 'square'], ['C2', 13, 737, 'square'], ['C3', 13, 623, 'square'], ['C4', 13, 509, 'square'],
+  ['C5', 13, 396, 'square'], ['C6', 13, 282, 'square'], ['C7', 13, 168, 'square'], ['D1', 867, 330, 'square'],
+  ['D2', 720, 330, 'square'], ['D3', 573, 330, 'square'], ['D4', 425, 330, 'square'], ['D5', 278, 330, 'square'],
+  ['D6', 278, 204, 'square'], ['D7', 425, 204, 'square'], ['D8', 573, 204, 'square'], ['VIP 1', 317, 13, 'large'],
+  ['VIP 2', 13, 13, 'large'],
 ].map(([label, x, y, shape]) => ({ id: 't-' + label.replace(' ', '').toLowerCase(), label, seats: 0, x, y, shape, area: 'Main' }));
 
 export class Queue extends DurableObject {
@@ -369,7 +369,7 @@ export class Queue extends DurableObject {
         need(Array.isArray(b.tables) && b.tables.length <= 200, 'bad');
         const seen = new Set();
         const next = b.tables.map((t) => {
-          const o = { id: str(t.id, 40), label: str(t.label, 8), seats: clamp(t.seats, 0, 50, 0), x: clamp(t.x, 0, 980, 0), y: clamp(t.y, 0, 780, 0), shape: ['round', 'square', 'wide', 'tall', 'large'].includes(t.shape) ? t.shape : 'square', area: str(t.area, 30) || 'Main' };
+          const o = { id: str(t.id, 40), label: str(t.label, 8), seats: clamp(t.seats, 0, 50, 0), x: clamp(t.x, 0, 980, 0), y: clamp(t.y, 0, 940, 0), shape: ['round', 'square', 'wide', 'tall', 'large'].includes(t.shape) ? t.shape : 'square', area: str(t.area, 30) || 'Main' };
           need(o.id && o.label, 'label'); need(!seen.has(o.label.toLowerCase()), 'duplabel'); seen.add(o.label.toLowerCase());
           return o;
         });
