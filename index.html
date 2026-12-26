@@ -37,6 +37,9 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <footer><span class="langs" role="group" aria-label="Language / Bahasa"><button type="button" data-lang="en" aria-label="English">EN</button><button type="button" data-lang="id" aria-label="Bahasa Indonesia">ID</button></span></footer>
 <script src="config.js"></script><script src="lang.js"></script>
 <script>
+// Phone boxes: digits only, 13 at most. +62 8… and 62 8… become 08…; other countries keep their +. (Kept in the page, not lang.js: browsers hold on to old copies of that file.)
+const tidyPhone=s=>{s=String(s).trim();s=((s[0]==='+'?'+':'')+s.replace(/\D/g,'')).replace(/^\+?620?(?=8)/,'0');return s.slice(0,s[0]==='+'?14:13)};
+document.querySelectorAll('input[type=tel]').forEach(n=>n.addEventListener('input',()=>{const v=tidyPhone(n.value);if(v!==n.value)n.value=v}));
 const T={id:{title:'Cek nomor antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',yours:'Nomor antrian Anda',other:'Cek nomor HP lain',pax:n=>n+' orang',
  ahead:n=>n?n+' nomor sebelum Anda':'Anda berikutnya',placeL:'Posisi Anda di antrian',
  called:'Giliran Anda! Silakan masuk',calledS:'Tunjukkan nomor ini ke staf. Jika waktunya habis, nomor Anda hangus.',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu nomor Anda hangus.',noshow:'Nomor Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Nomor Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Nomor Anda sudah selesai digunakan.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
@@ -54,9 +57,11 @@ en:{title:'Check your queue number',phone:'The phone number you gave our staff',
 const $=i=>document.getElementById(i),store={get(k){try{return localStorage.getItem('rhq-'+k)}catch{}},set(k,v){try{v==null?localStorage.removeItem('rhq-'+k):localStorage.setItem('rhq-'+k,v)}catch{}}};
 // A QR from staff opens the guest's own number: .../queue/#n=<code>
 const scanned=()=>/^#n=([0-9a-f]{32})$/.exec(location.hash)?.[1];
-if(scanned()){store.set('id',scanned());history.replaceState(null,'',location.pathname)}
-addEventListener('hashchange',()=>scanned()&&location.reload());
-let info={},S=null,id=store.get('id'),ws,skew=0,audio,lastCall=0,notifErr='',subbed=false;
+// The number stays both on the phone and in the page's own address, so refresh, browser history or a reopened tab all bring it back.
+const remember=v=>{store.set('id',v);try{history.replaceState(null,'',location.pathname+(v?'#n='+v:''))}catch{}};
+const fromLink=scanned();if(fromLink)store.set('id',fromLink);
+addEventListener('hashchange',()=>scanned()&&scanned()!==id&&location.reload());
+let info={},S=null,id=fromLink||store.get('id'),ws,skew=0,audio,lastCall=0,notifErr='',subbed=false;if(id)remember(id);
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const canPush='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
 const post=async(p,b)=>{const r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw j;return j};
@@ -98,7 +103,7 @@ setInterval(tick,1000);
 function ring(){navigator.vibrate?.([400,150,400,150,400]);if(!audio)return;audio.resume?.();[0,.35,.7,1.4,1.75,2.1].forEach((d,i)=>{const o=audio.createOscillator(),g=audio.createGain(),at=audio.currentTime+d;o.frequency.value=i%3===2?1175:880;o.connect(g).connect(audio.destination);g.gain.setValueAtTime(.35,at);g.gain.exponentialRampToValueAtTime(.001,at+.32);o.start(at);o.stop(at+.33)})}
 document.addEventListener('pointerdown',()=>{try{audio??=new(window.AudioContext||webkitAudioContext)();audio.resume()}catch{}});
 function take(v){
- if(v.type==='gone'){id=S=null;subbed=false;store.set('id',null);return draw()}
+ if(v.type==='gone'){id=S=null;subbed=false;remember(null);return draw()}
  const nearNow=v.status==='waiting'&&S?.status==='waiting'&&v.lastNumber&&v.ahead<v.near&&S.ahead>=v.near;
  skew=v.now-Date.now();if((S&&v.lastCall>lastCall&&v.status==='called')||nearNow)ring();
  lastCall=v.lastCall;S=v;draw();
@@ -118,8 +123,8 @@ async function subscribe(){const reg=await navigator.serviceWorker.ready;
  await post('subscribe',{id,sub:sub.toJSON(),lang});subbed=true;if(S)S.push=true;draw()}
 async function enable(){notifErr='';$('enable').disabled=true;try{if(await Notification.requestPermission()==='granted')await subscribe()}catch(e){console.log(e);notifErr=1}draw()}
 const resub=()=>{if(canPush&&id&&Notification.permission==='granted')subscribe().catch(e=>console.log(e))};
-$('find').onsubmit=async e=>{e.preventDefault();$('err').textContent='';try{const v=await post('lookup',{phone:$('phone').value});id=v.id;store.set('id',id);S=null;take(v);connect();resub()}catch(x){put($('err'),t().e[x.error]||t().err)}};
-$('other').onclick=$('again').onclick=()=>{asking=false;id=S=null;subbed=false;store.set('id',null);if(ws){ws.onclose=null;ws.close();ws=null}draw();$('phone').focus()};
+$('find').onsubmit=async e=>{e.preventDefault();$('err').textContent='';try{const v=await post('lookup',{phone:$('phone').value});id=v.id;remember(id);S=null;take(v);connect();resub()}catch(x){put($('err'),t().e[x.error]||t().err)}};
+$('other').onclick=$('again').onclick=()=>{asking=false;id=S=null;subbed=false;remember(null);if(ws){ws.onclose=null;ws.close();ws=null}draw();$('phone').focus()};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 draw();fetch(API+'info').then(r=>r.json()).then(i=>{info=i;draw();connect();resub()}).catch(()=>{connect();put($('err'),t().err)});
 </script></body></html>
