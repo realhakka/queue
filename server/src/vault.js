@@ -27,6 +27,7 @@ export class Vault {
   }
 
   async get(k) {
+    await this.tail;   // see what was just written
     if (!Array.isArray(k)) return this.unseal(k, await this.raw.get(k));
     const out = new Map();
     for (const [n, v] of await this.raw.get(k)) { const x = await this.unseal(n, v); if (x !== undefined) out.set(n, x); }

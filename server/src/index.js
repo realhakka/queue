@@ -34,10 +34,6 @@ class Oops extends Error {}
 const need = (ok, code) => { if (!ok) throw new Oops(code); };
 
 // 0812…, 812…, +62 812…, 62812… all become 62812…
-// First letters a guest may type: "Ibu Sari" matches I and S.
-const TITLES = /^(bapak|bpk|pak|bp|ibu|bu|mbak|mba|mas|kak|ko|koko|ci|cici|om|tante|mr|mrs|ms|miss|dr)\.?\s+/i;
-const letter = (s) => ([...String(s ?? '').normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')][0] || '').toUpperCase();
-const initials = (name) => [letter(name), letter(name.replace(TITLES, ''))];
 export function phoneKey(raw) {
   const s = String(raw ?? '').trim();
   let d = s.replace(/\D/g, '');
@@ -98,11 +94,14 @@ export class Queue extends DurableObject {
       this.vapid = await s.get('vapid');
       if (!this.vapid) await s.put('vapid', (this.vapid = await newVapid()));
       this.entries = new Map([...(await s.list({ prefix: 'e:' })).values()].map((e) => [e.id, e]));
+      for (const e of this.entries.values()) if (e.phone && (e.lastCall || ['arrived', 'left'].includes(e.status))) this.save(e);   // called before this rule existed
+      await s.flush();
     });
   }
 
   // ---------- queue helpers ----------
-  save(e) { this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
+  // The phone number is only for the wait: once a guest is called (or walks in early) it is erased for good.
+  save(e) { if (e.lastCall || e.status === 'arrived') e.phone = ''; this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
   waiting() { return [...this.entries.values()].filter((e) => e.status === 'waiting').sort((a, b) => a.pos - b.pos); }
   ahead(e) { return this.waiting().findIndex((x) => x.id === e.id); }
   get(id) { const e = this.entries.get(String(id)); need(e, 'gone'); return e; }
@@ -238,14 +237,11 @@ export class Queue extends DurableObject {
       need(b && typeof b === 'object', 'bad');
 
       if (path === 'lookup') {
-        const fail = this.tooMany(req, 'l', 30);
-        // Last 4 digits + first letter of the name. If two guests share both, the page asks for the full number.
-        const four = String(b.phone ?? '').replace(/\D/g, ''), short = four.length === 4, p = short ? '' : phoneKey(b.phone), first = letter(b.initial);
-        need(short || p, 'phone'); need(!short || first, 'initial');
-        const found = [...this.entries.values()].filter((x) => (short ? x.phone.endsWith(four) && initials(x.name).includes(first) : x.phone === p));
-        need(new Set(found.map((x) => x.phone)).size < 2, 'many');
+        const fail = this.tooMany(req, 'l', 60);
+        const p = phoneKey(b.phone);
+        need(p, 'phone');
         const live = (e) => (e.status === 'waiting' || e.status === 'called' ? 1 : 0);
-        const e = found.sort((x, y) => live(y) - live(x) || y.addedAt - x.addedAt)[0];
+        const e = [...this.entries.values()].filter((x) => x.phone === p).sort((x, y) => live(y) - live(x) || y.addedAt - x.addedAt)[0];
         if (!e) { fail(); need(false, 'notfound'); }
         return json(this.guestView(e));
       }
@@ -367,7 +363,7 @@ export class Queue extends DurableObject {
       case 'left': { const e = this.get(b.id); is(e, 'arrived'); e.status = 'left'; e.tables = []; return this.save(e); }
       case 'requeue': {   // a late guest goes behind the next few groups; any other undo goes back to the front
         const e = this.get(b.id); is(e, 'called', 'arrived', 'cancelled', 'left', 'noshow');
-        for (const o of this.entries.values()) need(o === e || o.phone !== e.phone || !['waiting', 'called'].includes(o.status), 'dupphone');
+        for (const o of this.entries.values()) need(o === e || !e.phone || o.phone !== e.phone || !['waiting', 'called'].includes(o.status), 'dupphone');
         const w = this.waiting(), late = e.status === 'noshow', i = late ? Math.min(this.cfg.back, w.length) : 0;
         const pos = !w.length ? 1 : i === w.length ? w[i - 1].pos + 1 : i === 0 ? w[0].pos - 1 : (w[i - 1].pos + w[i].pos) / 2;
         Object.assign(e, { status: 'waiting', calledAt: 0, endAt: 0, by: null, warned: false, pos });
