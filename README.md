@@ -19,7 +19,9 @@ If the Worker gets a different address, change it in `config.js`. If the pages m
 
 - **Test the networks:** the page also needs to reach `workers.dev`. Try it on mobile data and on the outlet's Wi-Fi before printing the QR code.
 - **Two PINs:** the manager PIN opens everything. The staff PIN hides Settings and "Edit layout". PINs are stored scrambled on the server, never in this repository.
+- **Encryption:** every saved record is encrypted with AES-256. The key (`DATA_KEY`) is created inside Cloudflare on the first build and is not in this repository. Do not delete it: saved data can't be read without it.
 - **Forgotten manager PIN:** in Cloudflare, add a secret called `STAFF_PIN` to the Worker. It replaces the manager PIN.
+- **Printed tickets:** the QR pop-up has "Print ticket", for 58 or 80 mm receipt printers installed on the staff device. Tick "Always print automatically" to print after each new guest.
 - **Hidden buttons:** WhatsApp and Edit are switched off in `staff.html`; change `SHOW` to bring them back.
 - **New day:** the queue clears at 04:00 WIB and phone numbers are deleted. The report keeps the number, name, pax, status and times for 90 days.
 - **Late guests:** the guest screen turns red after 10 minutes. After 15 it turns grey, the guest is marked as a no-show and the table is released. Staff can still mark them as arrived, or put them back behind 6 groups.
