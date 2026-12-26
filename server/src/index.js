@@ -45,22 +45,23 @@ export function phoneKey(raw) {
   return d.length >= 8 && d.length <= (d.startsWith('62') ? 14 : 13) ? d : '';   // at most 13 digits as dialled (08… is stored as 628…)
 }
 
+// Guests are addressed by name: they never see the queue number, only staff do.
 const MSG = {
   id: {
-    called: (e, c) => [`Nomor ${e.number}: giliran Anda`, `Meja Anda siap. Silakan masuk dalam ${c.minutes} menit.`],
-    recall: (e) => [`Nomor ${e.number}: dipanggil lagi`, 'Kami masih menunggu Anda. Silakan segera masuk.'],
-    near: (e, c, n) => [`Nomor ${e.number}: sebentar lagi giliran Anda`, n ? `Tinggal ${n} antrian sebelum Anda. Mohon bersiap di sekitar outlet.` : 'Anda antrian berikutnya. Mohon bersiap di sekitar outlet.'],
-    late: (e, c) => [`Nomor ${e.number}: segera masuk`, `Sisa ${c.minutes - c.warn} menit. Setelah itu nomor Anda hangus.`],
-    noshow: (e, c) => [`Nomor ${e.number}: sudah hangus`, `Anda belum datang dalam ${c.minutes} menit. Jika Anda sudah di outlet, silakan hubungi staf.`],
-    back: (e, c, n) => [`Nomor ${e.number}: kembali ke antrian`, `Ada ${n} antrian sebelum Anda.`],
+    called: (e, c) => [`${e.name}, giliran Anda!`, `Meja Anda siap. Silakan masuk dalam ${c.minutes} menit.`],
+    recall: (e) => [`${e.name}, kami memanggil Anda lagi`, 'Kami masih menunggu Anda. Silakan segera masuk.'],
+    near: (e, c, n) => [`${e.name}, sebentar lagi giliran Anda`, n ? `${n} nomor sebelum Anda. Mohon bersiap di sekitar outlet.` : 'Anda berikutnya. Mohon bersiap di sekitar outlet.'],
+    late: (e, c) => [`${e.name}, silakan segera masuk`, `Sisa ${c.minutes - c.warn} menit. Setelah itu antrian Anda hangus.`],
+    noshow: (e, c) => [`${e.name}, antrian Anda sudah hangus`, `Anda belum datang dalam ${c.minutes} menit. Jika Anda sudah di outlet, silakan hubungi staf.`],
+    back: (e, c, n) => [`${e.name}, Anda kembali ke antrian`, `${n} nomor sebelum Anda.`],
   },
   en: {
-    called: (e, c) => [`Number ${e.number}: your turn`, `Your table is ready. Please come in within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}.`],
-    recall: (e) => [`Number ${e.number}: calling again`, 'We are still waiting for you. Please come in now.'],
-    near: (e, c, n) => [`Number ${e.number}: almost your turn`, n ? `${n} ${n === 1 ? 'group' : 'groups'} before you. Please stay near the outlet.` : 'You are next. Please stay near the outlet.'],
-    late: (e, c) => [`Number ${e.number}: please come in now`, `${c.minutes - c.warn} ${c.minutes - c.warn === 1 ? 'minute' : 'minutes'} left. After that, your number expires.`],
-    noshow: (e, c) => [`Number ${e.number}: expired`, `You did not arrive within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}. If you are at the outlet, please speak to our staff.`],
-    back: (e, c, n) => [`Number ${e.number}: back in the queue`, `${n} ${n === 1 ? 'group' : 'groups'} before you.`],
+    called: (e, c) => [`${e.name}, it's your turn!`, `Your table is ready. Please come in within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}.`],
+    recall: (e) => [`${e.name}, we are calling you again`, 'We are still waiting for you. Please come in now.'],
+    near: (e, c, n) => [`${e.name}, it's almost your turn`, n ? `${n} ${n === 1 ? 'number' : 'numbers'} before you. Please stay near the outlet.` : 'You are next. Please stay near the outlet.'],
+    late: (e, c) => [`${e.name}, please come in now`, `${c.minutes - c.warn} ${c.minutes - c.warn === 1 ? 'minute' : 'minutes'} left. After that, your place expires.`],
+    noshow: (e, c) => [`${e.name}, your place has expired`, `You did not arrive within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}. If you are at the outlet, please speak to our staff.`],
+    back: (e, c, n) => [`${e.name}, you are back in the queue`, `${n} ${n === 1 ? 'number' : 'numbers'} before you.`],
   },
 };
 
@@ -184,6 +185,7 @@ export class Queue extends DurableObject {
     const last = [...this.entries.values()].filter((x) => x.lastCall).sort((a, b) => b.lastCall - a.lastCall)[0];
     return {
       type: 'guest', now: Date.now(), id: e.id, number: e.number, pax: e.pax, status: e.status, missed: e.missed,
+      name: ['called', 'noshow'].includes(e.status) ? e.name : null,   // only once called, for staff to match
       ahead: e.status === 'waiting' ? this.ahead(e) : null, near: this.cfg.near,
       deadline: e.status === 'called' ? e.calledAt + this.cfg.minutes * 60e3 : null,
       warnAt: e.status === 'called' ? e.calledAt + this.cfg.warn * 60e3 : null, by: e.by || null,
