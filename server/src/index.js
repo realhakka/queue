@@ -94,14 +94,14 @@ export class Queue extends DurableObject {
       this.vapid = await s.get('vapid');
       if (!this.vapid) await s.put('vapid', (this.vapid = await newVapid()));
       this.entries = new Map([...(await s.list({ prefix: 'e:' })).values()].map((e) => [e.id, e]));
-      for (const e of this.entries.values()) if (e.phone && (e.lastCall || ['arrived', 'left'].includes(e.status))) this.save(e);   // called before this rule existed
+      for (const e of this.entries.values()) if (e.phone && !['waiting', 'called'].includes(e.status)) this.save(e);   // closed before this rule existed
       await s.flush();
     });
   }
 
   // ---------- queue helpers ----------
-  // The phone number is only for the wait: once a guest is called (or walks in early) it is erased for good.
-  save(e) { if (e.lastCall || e.status === 'arrived') e.phone = ''; this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
+  // The phone number is kept only while waiting or called. Arrived, cancelled or no-show: erased for good.
+  save(e) { if (!['waiting', 'called'].includes(e.status)) e.phone = ''; this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
   waiting() { return [...this.entries.values()].filter((e) => e.status === 'waiting').sort((a, b) => a.pos - b.pos); }
   ahead(e) { return this.waiting().findIndex((x) => x.id === e.id); }
   get(id) { const e = this.entries.get(String(id)); need(e, 'gone'); return e; }
