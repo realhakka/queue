@@ -1,0 +1,23 @@
+@font-face{font-family:Archivo;src:url(archivo.woff2) format("woff2");font-weight:100 900;font-display:swap}
+/* Real Hakka: beige #F5EAD9 and black #010204 from the logo files. The other tones are mixes of those two. */
+:root{--ink:#010204;--soft:#5d564c;--line:#dccdb5;--bg:#f5ead9;--card:#fffaf2;--main:#010204;--main-ink:#f5ead9;--tan:#e3d0b0;--brown:#6f5a3c;--call:#010204;--call-ink:#f5ead9;--ok:#010204;--bad:#a3261c}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:16px/1.45 Archivo,system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 14px;min-height:46px;font-weight:600;line-height:1.2;touch-action:manipulation}
+button.main{background:var(--main);border-color:var(--main);color:var(--main-ink)}
+button.ok{background:var(--ok);border-color:var(--ok);color:var(--main-ink)}
+button.quiet{background:none;border-color:transparent;color:var(--soft)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+input,select{width:100%;min-height:46px;padding:0 12px;border:1px solid #9c8c72;border-radius:10px;background:#fffdf9;font-size:16px}
+label{display:block;font-size:14px;font-weight:600}label input,label select{margin-top:4px;font-weight:500}
+h1,h2,p{margin:0}h2{font-size:17px}
+.num{font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.err{color:var(--bad);font-weight:600;min-height:1.4em}
+.langs{display:inline-flex;border:1px solid currentColor;border-radius:10px;overflow:hidden;flex:none}
+.langs button{border:0;border-radius:0;background:none;color:inherit;min-height:42px;min-width:44px;padding:0 10px}
+.langs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border:1px solid var(--tan);padding:12px 18px;border-radius:12px;font-weight:600;max-width:min(92vw,520px);width:max-content;z-index:50}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

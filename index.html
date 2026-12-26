@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Real Hakka queue</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#f5ead9"><meta name="apple-mobile-web-app-title" content="Real Hakka"><link rel="stylesheet" href="style.css">
+<style>
+body{min-height:100dvh;display:flex;flex-direction:column;align-items:center;padding:max(16px,env(safe-area-inset-top)) 16px 28px}
+/* status colours, all light enough for black text */
+body.near{background:#ffb61f}body.next{--a:#ffb61f;--b:#ffe9b0}body.called{--a:#35b866;--b:#b5ebc8}body.late{--a:#f0503c;--b:#ffbdb2}body.expired{background:#b4b2ae}
+body.next,body.called,body.late{background:var(--a);animation:blink 1s ease-in-out infinite}
+@keyframes blink{50%{background:var(--b)}}
+header{text-align:center;padding:32px 0 40px}#logo{height:60px;display:block;margin:auto}#outlet:not(:empty){display:block;margin-top:12px;font-size:14px;font-weight:600}footer{margin-top:24px}
+main{width:100%;max-width:420px;display:grid;gap:16px}
+form{display:grid;gap:14px}h1{font-size:30px;line-height:1.1;letter-spacing:-.02em}
+form input{min-height:56px;font-size:20px}form button{min-height:54px}
+.ticket{background:var(--card);border-radius:20px;text-align:center;-webkit-mask:radial-gradient(circle 11px at 0 var(--cut),#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 11px at 100% var(--cut),#0000 98%,#000) right/51% 100% no-repeat;mask:radial-gradient(circle 11px at 0 var(--cut),#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 11px at 100% var(--cut),#0000 98%,#000) right/51% 100% no-repeat;--cut:228px}
+.top{height:228px;display:flex;flex-direction:column;justify-content:center;gap:10px;border-bottom:2px dashed var(--line);margin:0 22px}
+.top .num{font-size:112px}.top .num.long{font-size:72px}.top p{color:var(--soft);font-weight:600}
+.state{padding:22px}.state b{display:block;font-size:26px;line-height:1.15;letter-spacing:-.01em;margin-bottom:6px}.state p{color:var(--soft)}
+#quit{display:grid;gap:10px;text-align:center}#other{color:var(--ink)}
+.count{font-size:52px;margin:6px 0 10px}
+.notif{background:var(--card);border-radius:16px;padding:18px;display:grid;gap:12px}
+.notif ol{margin:0;padding-left:20px}.on{color:var(--ok);font-weight:700}
+
+</style></head><body>
+<header><img src="logo-black.png" id="logo" alt="客家本色 Real Hakka"><span id="outlet"></span></header>
+<main>
+<form id="find" hidden><h1 data-t="title"></h1><label><span data-t="phone"></span><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0812 3456 7890" required></label>
+<button class="main" data-t="check"></button><p class="err" id="err" role="alert"></p></form>
+<section id="view" hidden style="display:grid;gap:16px">
+<div class="ticket"><div class="top"><p data-t="yours"></p><div class="num" id="number"></div><p id="pax"></p></div><div class="state" aria-live="polite"><b id="big"></b><div class="num count" id="count" hidden></div><p id="small"></p></div></div>
+<div class="notif" id="notif"></div>
+<div id="quit"></div>
+<button class="quiet" id="other" data-t="other"></button></section>
+</main>
+<footer><span class="langs" role="group" aria-label="Language / Bahasa"><button type="button" data-lang="en" aria-label="English">EN</button><button type="button" data-lang="id" aria-label="Bahasa Indonesia">ID</button></span></footer>
+<script src="config.js"></script><script src="lang.js"></script>
+<script>
+const T={id:{title:'Cek nomor antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',yours:'Nomor antrian Anda',other:'Cek nomor HP lain',pax:n=>n+' orang',
+ ahead:n=>n?n+' antrian lagi':'Anda berikutnya',aheadS:l=>(l?`Terakhir dipanggil: nomor ${l}. `:'')+'Halaman ini diperbarui otomatis.',moved:()=>'Nomor Anda sudah dikembalikan ke antrian. ',
+ called:'Giliran Anda! Silakan masuk',calledS:'Tunjukkan nomor ini ke staf. Jika waktunya habis, nomor Anda hangus.',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu nomor Anda hangus.',noshow:'Nomor Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Nomor Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',arrived:'Selamat datang!',arrivedS:'Selamat menikmati.',left:'Terima kasih',leftS:'Sampai jumpa lagi.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
+ ask:'Dapatkan notifikasi saat giliran Anda hampir tiba dan saat dipanggil.',enable:'Aktifkan notifikasi',on:'Notifikasi aktif di HP ini',onS:'Halaman ini boleh ditutup.',
+ blocked:'Notifikasi diblokir di browser ini. Izinkan lewat pengaturan situs, atau biarkan halaman ini terbuka.',none:'Browser ini tidak mendukung notifikasi. Biarkan halaman ini terbuka, atau buka lewat Chrome.',
+ ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, masukkan nomor HP lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
+ e:{notfound:'Nomor HP ini belum ada di antrian hari ini. Cek lagi, atau tanyakan ke staf.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
+en:{title:'Check your queue number',phone:'The phone number you gave our staff',check:'Show my place',yours:'Your queue number',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
+ ahead:n=>n?n+(n==1?' group':' groups')+' before you':'You are next',aheadS:l=>(l?`Last called: number ${l}. `:'')+'This page updates by itself.',moved:()=>'You have been put back in the queue. ',
+ called:"It's your turn! Please come in",calledS:'Show this number to our staff. If the time runs out, your number expires.',late:'Please come in now',lateS:'Your time is almost up. After that, your number expires.',noshow:'Your number has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my queue number',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',arrived:'Welcome!',arrivedS:'Enjoy your visit.',left:'Thank you',leftS:'See you again.',cancelled:'Queue number cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
+ ask:'Get a notification when your turn is close and when you are called.',enable:'Turn on notifications',on:'Notifications are on for this phone',onS:'You can close this page.',
+ blocked:'Notifications are blocked in this browser. Allow them in the site settings, or keep this page open.',none:'This browser does not support notifications. Keep this page open, or open it in Chrome.',
+ ios:'To receive notifications on an iPhone:',ios1:'Open this page in Safari and tap the Share button',ios2:'Choose "Add to Home Screen"',ios3:'Open it from the new icon, enter your phone number again, then turn on notifications',iosS:'Or simply keep this page open.',
+ e:{notfound:"This phone number is not in today's queue. Check it, or ask our staff.",phone:'The phone number is incomplete.',slow:'Too many attempts. Try again in a few minutes.'},err:'Could not connect. Try again.',failed:'Notifications could not be turned on. Try again, or keep this page open.'}};
+const $=i=>document.getElementById(i),store={get(k){try{return localStorage.getItem('rhq-'+k)}catch{}},set(k,v){try{v==null?localStorage.removeItem('rhq-'+k):localStorage.setItem('rhq-'+k,v)}catch{}}};
+let info={},S=null,id=store.get('id'),ws,skew=0,audio,lastCall=0,notifErr='',subbed=false;
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const canPush='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+const post=async(p,b)=>{const r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw j;return j};
+function el(tag,text,cls){const n=document.createElement(tag);if(text)put(n,text);if(cls)n.className=cls;return n}
+function onLang(){draw();$('err').textContent='';if(subbed)resub()}
+function draw(){
+ drawLang(); $('outlet').textContent=/^real hakka$/i.test(info.name||'')?'':info.name||'';
+ document.querySelectorAll('[data-t]').forEach(n=>put(n,t()[n.dataset.t]));
+ $('find').hidden=!!id;$('view').hidden=!S||!id;paint();
+ if(!S||!id)return;
+ $('number').textContent=S.number;$('number').classList.toggle('long',S.number.length>3);put($('pax'),t().pax(S.pax));
+ $('count').hidden=S.status!=='called';
+ if(S.status==='waiting'){put($('big'),t().ahead(S.ahead));put($('small'),(S.missed?t().moved(S.minutes):'')+t().aheadS(S.lastNumber))}
+ else{put($('big'),t()[S.status]);put($('small'),t()[S.status+'S'])}
+ const N=$('notif');N.replaceChildren();N.hidden=!['waiting','called'].includes(S.status);
+ if(subbed&&S.push)N.append(el('span',t().on,'on'),el('span',t().onS));
+ else if(ios&&!navigator.standalone){const o=el('ol');[1,2,3].forEach(i=>o.append(el('li',t()['ios'+i])));N.append(el('strong',t().ios),o,el('span',t().iosS))}
+ else if(!canPush)N.append(el('span',t().none));
+ else if(Notification.permission==='denied')N.append(el('span',t().blocked));
+ else{const b=el('button',t().enable,'main');b.id='enable';b.onclick=enable;N.append(el('span',t().ask),b);if(notifErr)N.append(el('span',t().failed,'err'))}
+ const Q=$('quit');Q.replaceChildren();if(['waiting','called'].includes(S.status)){
+  if(asking){const y=el('button',t().quitYes,'main'),n=el('button',t().quitNo);y.id='quityes';y.onclick=giveUp;n.onclick=()=>{asking=false;draw()};Q.append(el('strong',t().quitAsk),y,n)}
+  else{const b=el('button',t().quit);b.id='quitb';b.onclick=()=>{asking=true;draw()};Q.append(b)}}
+ tick();
+}
+// waiting: plain, then yellow, then blinking yellow. Called: green, red after the warning time, grey when time is up.
+function mood(){if(!S||!id)return'';const now=Date.now()+skew;
+ if(S.status==='waiting')return S.ahead<=1?'next':S.ahead<=S.near?'near':'';
+ if(S.status==='called')return now>=S.deadline?'expired':now>=S.warnAt?'late':'called';
+ return S.status==='noshow'?'expired':''}
+function paint(){const m=mood();if(document.body.className!==m)document.body.className=m;return m}
+let asking=false;
+async function giveUp(){asking=false;try{take(await post('cancel',{id}))}catch(e){connect()}}
+function tick(){const m=paint();if(S?.status!=='called')return;$('count').hidden=m==='expired';put($('big'),t()[m==='called'?'called':m==='late'?'late':'noshow']);put($('small'),m==='late'?t().lateS:m==='expired'?t().noshowS:t().calledS);const s=Math.max(0,Math.ceil((S.deadline-Date.now()-skew)/1000));$('count').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+setInterval(tick,1000);
+function ring(){navigator.vibrate?.([400,150,400,150,400]);if(!audio)return;audio.resume?.();[0,.35,.7,1.4,1.75,2.1].forEach((d,i)=>{const o=audio.createOscillator(),g=audio.createGain(),at=audio.currentTime+d;o.frequency.value=i%3===2?1175:880;o.connect(g).connect(audio.destination);g.gain.setValueAtTime(.35,at);g.gain.exponentialRampToValueAtTime(.001,at+.32);o.start(at);o.stop(at+.33)})}
+document.addEventListener('pointerdown',()=>{try{audio??=new(window.AudioContext||webkitAudioContext)();audio.resume()}catch{}});
+function take(v){
+ if(v.type==='gone'){id=S=null;subbed=false;store.set('id',null);return draw()}
+ const nearNow=v.status==='waiting'&&S?.status==='waiting'&&v.lastNumber&&v.ahead<v.near&&S.ahead>=v.near;
+ skew=v.now-Date.now();if((S&&v.lastCall>lastCall&&v.status==='called')||nearNow)ring();
+ lastCall=v.lastCall;S=v;draw();
+}
+function connect(){
+ if(!id)return;if(ws){ws.onclose=null;ws.close()}
+ const w=ws=new WebSocket(API.replace(/^http/,'ws')+'ws');let alive=Date.now();
+ w.onopen=()=>w.send(JSON.stringify({guest:id}));
+ w.onmessage=e=>{alive=Date.now();if(e.data!=='pong')take(JSON.parse(e.data))};
+ const beat=setInterval(()=>{if(Date.now()-alive>70000)w.close();else if(w.readyState===1)w.send('ping')},30000);
+ w.onclose=()=>{clearInterval(beat);if(ws===w)setTimeout(()=>ws===w&&connect(),3000)};
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&id)connect()});
+async function subscribe(){const reg=await navigator.serviceWorker.ready;
+ const key=Uint8Array.from(atob(info.vapid.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+ const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+ await post('subscribe',{id,sub:sub.toJSON(),lang});subbed=true;if(S)S.push=true;draw()}
+async function enable(){notifErr='';$('enable').disabled=true;try{if(await Notification.requestPermission()==='granted')await subscribe()}catch(e){console.log(e);notifErr=1}draw()}
+const resub=()=>{if(canPush&&id&&Notification.permission==='granted')subscribe().catch(e=>console.log(e))};
+$('find').onsubmit=async e=>{e.preventDefault();$('err').textContent='';try{const v=await post('lookup',{phone:$('phone').value});id=v.id;store.set('id',id);S=null;take(v);connect();resub()}catch(x){put($('err'),t().e[x.error]||t().err)}};
+$('other').onclick=()=>{asking=false;id=S=null;subbed=false;store.set('id',null);if(ws){ws.onclose=null;ws.close();ws=null}draw();$('phone').focus()};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+draw();fetch(API+'info').then(r=>r.json()).then(i=>{info=i;draw();connect();resub()}).catch(()=>{connect();put($('err'),t().err)});
+</script></body></html>

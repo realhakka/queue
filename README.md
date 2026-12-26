@@ -1,0 +1,29 @@
+# Real Hakka queue
+
+- Guests: https://realhakka.github.io/queue/
+- Staff: https://realhakka.github.io/queue/staff
+
+The pages are on GitHub Pages. GitHub Pages cannot run a timer or send notifications, so the `server` folder runs on Cloudflare (free). Guests never see that address.
+
+## Put it online
+
+1. **GitHub:** in the free `realhakka` organisation, create a public repository called `queue` and upload everything in this folder, including the `server` folder.
+2. **GitHub Pages:** in the repository, open Settings, then Pages. Choose "Deploy from a branch", branch `main`, folder `/ (root)`, and save.
+3. **Cloudflare:** create a Worker by importing the same repository. Name it `queue`, set the root directory to `server`, leave the build command empty and use `npx wrangler deploy` as the deploy command.
+4. **Straight away,** open the staff link and create the staff PIN. Whoever opens it first sets the PIN.
+5. In Seating, choose "Edit layout" and replace the sample tables. In Settings, print the QR code.
+
+If the Worker gets a different address, change it in `config.js`. If the pages move to another address, change `PAGE_ORIGIN` in `server/wrangler.jsonc`.
+
+## Good to know
+
+- **Test the networks:** the page also needs to reach `workers.dev`. Try it on mobile data and on the outlet's Wi-Fi before printing the QR code.
+- **Forgotten PIN:** in Cloudflare, add a secret called `STAFF_PIN` to the Worker. It replaces the PIN saved in the app.
+- **New day:** the queue clears at 04:00 WIB and phone numbers are deleted. The report keeps the number, name, pax, status and times for 90 days.
+- **Late guests:** the guest screen turns red after 10 minutes. After 15 it turns grey, the guest is marked as a no-show and the table is released. Staff can still mark them as arrived, or put them back behind 6 groups.
+- **Language:** English by default. Guests and staff can each choose EN or ID, and guest notifications follow the guest's choice.
+- **Colours:** beige `#F5EAD9` and black `#010204`, from the Real Hakka logo files. They are set at the top of `style.css`.
+
+No guest data is stored in this repository.
+
+Font: Archivo (SIL Open Font License). QR code: qrcode-generator by Kazuhiko Arase (MIT).
