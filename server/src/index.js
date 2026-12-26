@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { newVapid, validSub, sendPush } from './push.js';
+import { Vault } from './vault.js';
 
 const UTC_OFFSET = 7;      // Jakarta (WIB)
 const DAY_STARTS_AT = 4;   // a new queue day starts at 04:00, so late-night guests stay on the same day
@@ -81,7 +82,8 @@ export class Queue extends DurableObject {
     this.events = [];
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
-      const s = ctx.storage;
+      const s = (this.db = new Vault(ctx.storage, env.DATA_KEY));
+      await s.open();
       this.cfg = { name: 'Real Hakka', minutes: 15, warn: 10, back: 6, near: 3, ...(await s.get('cfg')) };
       this.tables = (await s.get('tables')) ?? FLOOR;
       this.busy = (await s.get('busy')) ?? [];          // walk-in tables marked by hand
@@ -96,7 +98,7 @@ export class Queue extends DurableObject {
   }
 
   // ---------- queue helpers ----------
-  save(e) { this.entries.set(e.id, e); this.ctx.storage.put('e:' + e.id, e); }
+  save(e) { this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
   waiting() { return [...this.entries.values()].filter((e) => e.status === 'waiting').sort((a, b) => a.pos - b.pos); }
   ahead(e) { return this.waiting().findIndex((x) => x.id === e.id); }
   get(id) { const e = this.entries.get(String(id)); need(e, 'gone'); return e; }
@@ -136,11 +138,11 @@ export class Queue extends DurableObject {
     const now = Date.now();
     let changed = false;
     if (dayNo(now) !== this.day) {
-      if (this.entries.size) this.ctx.storage.put('h:' + this.day, [...this.entries.values()].map((e) => this.record(e)));
-      for (const id of this.entries.keys()) this.ctx.storage.delete('e:' + id);
-      for (let d = this.day - KEEP_DAYS; d <= dayNo(now) - KEEP_DAYS; d++) this.ctx.storage.delete('h:' + d);
+      if (this.entries.size) this.db.put('h:' + this.day, [...this.entries.values()].map((e) => this.record(e)));
+      for (const id of this.entries.keys()) this.db.delete('e:' + id);
+      for (let d = this.day - KEEP_DAYS; d <= dayNo(now) - KEEP_DAYS; d++) this.db.delete('h:' + d);
       this.entries.clear(); this.busy = []; this.day = dayNo(now);
-      this.ctx.storage.put({ busy: this.busy, day: this.day });
+      this.db.put({ busy: this.busy, day: this.day });
       changed = true;
     }
     for (const e of this.entries.values()) {
@@ -163,7 +165,7 @@ export class Queue extends DurableObject {
     const at = Math.min(dayEnd(this.day), ...t);
     if (at !== this.alarmAt) this.ctx.storage.setAlarm((this.alarmAt = at));
   }
-  alarm() { this.alarmAt = null; this.sweep(); }
+  async alarm() { this.alarmAt = null; this.sweep(); await this.db.flush(); }
 
   // ---------- views ----------
   staffView() {
@@ -204,10 +206,15 @@ export class Queue extends DurableObject {
     const now = Date.now(), list = (this.fails[kind] || []).filter(([, t]) => now - t < HOUR);
     const mine = list.filter(([i, t]) => i === ip && now - t < 900e3).length;
     need(mine < max && (!total || list.length < total), 'slow');
-    return () => { this.fails[kind] = [...list, [ip, now]].slice(-500); this.ctx.storage.put('fails', this.fails); };
+    return () => { this.fails[kind] = [...list, [ip, now]].slice(-500); this.db.put('fails', this.fails); };
   }
 
   async fetch(req) {
+    const res = await this.handle(req);
+    try { await this.db.flush(); } catch { return json({ error: 'server' }, 500); }
+    return res;
+  }
+  async handle(req) {
     const url = new URL(req.url), path = url.pathname.slice(5);
     this.origin = this.env.PAGE_ORIGIN.replace(/^http:/, 'https:');
     this.sweep();
@@ -218,7 +225,7 @@ export class Queue extends DurableObject {
         this.ctx.acceptWebSocket(b);
         return new Response(null, { status: 101, webSocket: a });
       }
-      if (path === 'info') return json({ name: this.cfg.name, vapid: this.vapid.pub, setup: !this.cfg.pin && !this.env.STAFF_PIN });
+      if (path === 'info') return json({ name: this.cfg.name, vapid: this.vapid.pub, setup: !this.cfg.pin && !this.env.STAFF_PIN && !this.db.unreadable, encrypted: !!this.db.key });
       need(req.method === 'POST', 'bad');
       const text = await req.text();
       need(text.length < 100000, 'bad');
@@ -257,6 +264,7 @@ export class Queue extends DurableObject {
       }
       if (path === 'login') {
         const fail = this.tooMany(req, 'p', 5, 40), pin = str(b.pin, 50), c = this.cfg;
+        need(c.pin || this.env.STAFF_PIN || !this.db.unreadable, 'server');
         if (!c.pin && !this.env.STAFF_PIN) { await this.setup(pin, str(b.staffPin, 50), b.name); return json({ token: this.newSession('manager') }); }
         if (this.env.STAFF_PIN ? pin === String(this.env.STAFF_PIN) : (await sha(c.salt + pin)) === c.pin) return json({ token: this.newSession('manager') });
         if (c.staffPin && (await sha(c.staffSalt + pin)) === c.staffPin) return json({ token: this.newSession('staff') });
@@ -274,9 +282,9 @@ export class Queue extends DurableObject {
         need(!other, 'pinsame');
         const salt = rid(), hash = await sha(salt + pin);
         Object.assign(c, role === 'staff' ? { staffSalt: salt, staffPin: hash } : { salt, pin: hash });
-        this.ctx.storage.put('cfg', c);
+        this.db.put('cfg', c);
         for (const [k, v] of Object.entries(this.sessions)) if (v.role === role && k !== tok) delete this.sessions[k];
-        this.ctx.storage.put('sessions', this.sessions);
+        this.db.put('sessions', this.sessions);
         for (const ws of this.ctx.getWebSockets()) { const s = ws.deserializeAttachment()?.staff; if (s && !this.sessions[s]) ws.close(4001, 'login'); }
         this.broadcast();
         return json({ ok: true });
@@ -285,7 +293,7 @@ export class Queue extends DurableObject {
         const num = (v) => { const t = Date.parse(str(v, 10) + 'T00:00:00Z'); need(Number.isFinite(t), 'bad'); return t / (24 * HOUR); };
         const from = Math.max(num(b.from), this.day - KEEP_DAYS + 1), to = Math.min(num(b.to), this.day), keys = [];
         for (let d = from; d <= to; d++) keys.push('h:' + d);
-        const past = keys.length ? await this.ctx.storage.get(keys) : new Map();
+        const past = keys.length ? await this.db.get(keys) : new Map();
         const days = keys.map((k) => [+k.slice(2), +k.slice(2) === this.day ? [...this.entries.values()].map((e) => this.record(e)) : past.get(k) || []]);
         return json({ days: days.map(([d, rows]) => ({ date: new Date(d * 24 * HOUR).toISOString().slice(0, 10), rows })) });
       }
@@ -307,13 +315,13 @@ export class Queue extends DurableObject {
     const salt = rid(), staffSalt = rid(), hash = await sha(salt + pin), staffHash = await sha(staffSalt + staffPin);
     need(!this.cfg.pin, 'pin'); // someone else finished setup first
     Object.assign(this.cfg, { salt, pin: hash, staffSalt, staffPin: staffHash, name: str(name, 60) || this.cfg.name });
-    this.ctx.storage.put('cfg', this.cfg);
+    this.db.put('cfg', this.cfg);
   }
   newSession(role) {
     const t = rid();
     const keep = Object.entries(this.sessions).filter(([, v]) => Date.now() - v.at < 90 * 24 * HOUR).sort((a, b) => b[1].at - a[1].at).slice(0, 29);
     this.sessions = { ...Object.fromEntries(keep), [t]: { at: Date.now(), role } };
-    this.ctx.storage.put('sessions', this.sessions);
+    this.db.put('sessions', this.sessions);
     return t;
   }
 
@@ -346,7 +354,7 @@ export class Queue extends DurableObject {
         return;
       }
       case 'recall': { const e = this.get(b.id); is(e, 'called'); e.lastCall = Date.now(); this.save(e); return this.notify(e, 'recall'); }
-      case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; return this.save(e); }
+      case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; this.save(e); return this.notifyIfRunning(); }
       case 'cancel': { const e = this.get(b.id); is(e, 'called', 'waiting'); this.close(e, 'cancelled', 'staff'); e.tables = []; this.save(e); return this.notifyIfRunning(); }
       case 'left': { const e = this.get(b.id); is(e, 'arrived'); e.status = 'left'; e.tables = []; return this.save(e); }
       case 'requeue': {   // a late guest goes behind the next few groups; any other undo goes back to the front
@@ -372,7 +380,7 @@ export class Queue extends DurableObject {
         need(this.tables.some((x) => x.id === t), 'gone');
         if (b.on) { need(![...this.entries.values()].some((o) => o.tables.includes(t)), 'tabletaken'); this.busy = [...new Set([...this.busy, t])]; }
         else this.busy = this.busy.filter((x) => x !== t);
-        this.ctx.storage.put('busy', this.busy); return;
+        this.db.put('busy', this.busy); return;
       }
       case 'layout': {
         need(Array.isArray(b.tables) && b.tables.length <= 200, 'bad');
@@ -386,12 +394,12 @@ export class Queue extends DurableObject {
         need(ids.size === next.length, 'bad');
         for (const e of this.entries.values()) if (e.tables.some((t) => !ids.has(t))) { e.tables = e.tables.filter((t) => ids.has(t)); this.save(e); }
         this.tables = next; this.busy = this.busy.filter((t) => ids.has(t));
-        this.ctx.storage.put({ tables: this.tables, busy: this.busy }); return;
+        this.db.put({ tables: this.tables, busy: this.busy }); return;
       }
       case 'settings': {
         const minutes = clamp(b.minutes, 1, 120, 15);
         Object.assign(this.cfg, { name: str(b.name, 60) || this.cfg.name, minutes, warn: clamp(b.warn, 0, minutes - 1, 0), back: clamp(b.back, 0, 50, 6), near: clamp(b.near, 1, 20, 3) });
-        this.ctx.storage.put('cfg', this.cfg); return;
+        this.db.put('cfg', this.cfg); return;
       }
       default: need(false, 'bad');
     }
@@ -399,8 +407,9 @@ export class Queue extends DurableObject {
   notifyIfRunning() { if ([...this.entries.values()].some((e) => e.lastCall)) this.notifyNear(); }
 
   // ---------- live connection ----------
-  webSocketMessage(ws, msg) {
+  async webSocketMessage(ws, msg) {
     this.sweep();
+    this.ctx.waitUntil(this.db.flush().catch(() => {}));
     let m; try { m = JSON.parse(msg); } catch { return; }
     if (typeof m?.staff === 'string') {
       if (!Object.hasOwn(this.sessions, m.staff)) return ws.close(4001, 'login');
