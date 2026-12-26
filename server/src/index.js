@@ -45,7 +45,7 @@ export function phoneKey(raw) {
   return d.length >= 8 && d.length <= (d.startsWith('62') ? 14 : 13) ? d : '';   // at most 13 digits as dialled (08… is stored as 628…)
 }
 
-// Guests are addressed by name: they never see the queue number, only staff do.
+// Guests are addressed by name: nobody sees the internal number.
 const MSG = {
   id: {
     called: (e, c) => [`${e.name}, giliran Anda!`, `Meja Anda siap. Silakan masuk dalam ${c.minutes} menit.`],
@@ -335,7 +335,9 @@ export class Queue extends DurableObject {
   act(b) {
     const is = (e, ...s) => need(s.includes(e.status), 'changed');
     const details = (self) => {
-      const number = str(b.number, 6).toUpperCase(), name = str(b.name, 60), phone = phoneKey(b.phone);
+      // The number is only an internal id for the day. Staff see the place in line instead, so it is given automatically.
+      const next = () => String(Math.max(0, ...[...this.entries.values()].map((e) => parseInt(e.number, 10) || 0)) + 1);
+      const number = str(b.number, 6).toUpperCase() || this.entries.get(self)?.number || next(), name = str(b.name, 60), phone = phoneKey(b.phone);
       need(/^[A-Z0-9-]+$/.test(number), 'number'); need(name, 'name'); need(phone, 'phone');
       need(Number.isInteger(+b.pax) && +b.pax >= 1 && +b.pax <= 99, 'pax');
       for (const e of this.entries.values()) {
