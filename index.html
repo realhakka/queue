@@ -16,7 +16,7 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 .top{height:228px;display:flex;flex-direction:column;justify-content:center;gap:10px;border-bottom:2px dashed var(--line);margin:0 22px}
 .top .num{font-size:112px}.top .num.long{font-size:72px}.top p{color:var(--soft);font-weight:600}
 .state{padding:22px}.state b{display:block;font-size:26px;line-height:1.15;letter-spacing:-.01em;margin-bottom:6px}.state p{color:var(--soft)}
-#quit{display:grid;gap:10px;text-align:center}#other{color:var(--ink)}
+#quit{display:grid;gap:10px;text-align:center}#other,#again{color:var(--ink)}
 .count{font-size:52px;margin:6px 0 10px}
 .notif{background:var(--card);border-radius:16px;padding:18px;display:grid;gap:12px}
 .notif ol{margin:0;padding-left:20px}.on{color:var(--ok);font-weight:700}
@@ -26,6 +26,8 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <main>
 <form id="find" hidden><h1 data-t="title"></h1><label><span data-t="phone"></span><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0812 3456 7890" required></label>
 <button class="main" data-t="check"></button><p class="err" id="err" role="alert"></p></form>
+<section id="none" class="ticket" hidden style="-webkit-mask:none;mask:none;padding:44px 24px"><div class="state" style="padding:0"><b data-t="closed"></b><p data-t="closedS"></p></div></section>
+<button class="quiet" id="again" data-t="other" hidden></button>
 <section id="view" hidden style="display:grid;gap:16px">
 <div class="ticket"><div class="top"><p data-t="yours"></p><div class="num" id="number"></div><p id="pax"></p></div><div class="state" aria-live="polite"><b id="big"></b><div class="num count" id="count" hidden></div><p id="small"></p></div></div>
 <div class="notif" id="notif"></div>
@@ -37,14 +39,14 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <script>
 const T={id:{title:'Cek nomor antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',yours:'Nomor antrian Anda',other:'Cek nomor HP lain',pax:n=>n+' orang',
  ahead:n=>n?n+' antrian lagi':'Anda berikutnya',aheadS:l=>(l?`Terakhir dipanggil: nomor ${l}. `:'')+'Halaman ini diperbarui otomatis.',moved:()=>'Nomor Anda sudah dikembalikan ke antrian. ',
- called:'Giliran Anda! Silakan masuk',calledS:'Tunjukkan nomor ini ke staf. Jika waktunya habis, nomor Anda hangus.',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu nomor Anda hangus.',noshow:'Nomor Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Nomor Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',arrived:'Selamat datang!',arrivedS:'Selamat menikmati.',left:'Terima kasih',leftS:'Sampai jumpa lagi.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
+ called:'Giliran Anda! Silakan masuk',calledS:'Tunjukkan nomor ini ke staf. Jika waktunya habis, nomor Anda hangus.',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu nomor Anda hangus.',noshow:'Nomor Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Nomor Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Nomor Anda sudah selesai digunakan.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
  ask:'Dapatkan notifikasi saat giliran Anda hampir tiba dan saat dipanggil.',enable:'Aktifkan notifikasi',on:'Notifikasi aktif di HP ini',onS:'Halaman ini boleh ditutup.',
  blocked:'Notifikasi diblokir di browser ini. Izinkan lewat pengaturan situs, atau biarkan halaman ini terbuka.',none:'Browser ini tidak mendukung notifikasi. Biarkan halaman ini terbuka, atau buka lewat Chrome.',
  ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, masukkan nomor HP lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
  e:{notfound:'Nomor HP ini belum ada di antrian hari ini. Cek lagi, atau tanyakan ke staf.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
 en:{title:'Check your queue number',phone:'The phone number you gave our staff',check:'Show my place',yours:'Your queue number',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
  ahead:n=>n?n+(n==1?' group':' groups')+' before you':'You are next',aheadS:l=>(l?`Last called: number ${l}. `:'')+'This page updates by itself.',moved:()=>'You have been put back in the queue. ',
- called:"It's your turn! Please come in",calledS:'Show this number to our staff. If the time runs out, your number expires.',late:'Please come in now',lateS:'Your time is almost up. After that, your number expires.',noshow:'Your number has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my queue number',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',arrived:'Welcome!',arrivedS:'Enjoy your visit.',left:'Thank you',leftS:'See you again.',cancelled:'Queue number cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
+ called:"It's your turn! Please come in",calledS:'Show this number to our staff. If the time runs out, your number expires.',late:'Please come in now',lateS:'Your time is almost up. After that, your number expires.',noshow:'Your number has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my queue number',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',closed:"You don't have a queue number",closedS:'Your number has been used.',cancelled:'Queue number cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
  ask:'Get a notification when your turn is close and when you are called.',enable:'Turn on notifications',on:'Notifications are on for this phone',onS:'You can close this page.',
  blocked:'Notifications are blocked in this browser. Allow them in the site settings, or keep this page open.',none:'This browser does not support notifications. Keep this page open, or open it in Chrome.',
  ios:'To receive notifications on an iPhone:',ios1:'Open this page in Safari and tap the Share button',ios2:'Choose "Add to Home Screen"',ios3:'Open it from the new icon, enter your phone number again, then turn on notifications',iosS:'Or simply keep this page open.',
@@ -63,8 +65,8 @@ function onLang(){draw();$('err').textContent='';if(subbed)resub()}
 function draw(){
  drawLang(); $('outlet').textContent=/^real hakka$/i.test(info.name||'')?'':info.name||'';
  document.querySelectorAll('[data-t]').forEach(n=>put(n,t()[n.dataset.t]));
- $('find').hidden=!!id;$('view').hidden=!S||!id;paint();
- if(!S||!id)return;
+ $('find').hidden=!!id;const closed=!!id&&S?.type==='none';$('none').hidden=$('again').hidden=!closed;$('view').hidden=!S||!id||closed;paint();
+ if(!S||!id||closed)return;
  $('number').textContent=S.number;$('number').classList.toggle('long',S.number.length>3);put($('pax'),t().pax(S.pax));
  $('count').hidden=S.status!=='called';
  if(S.status==='waiting'){put($('big'),t().ahead(S.ahead));put($('small'),(S.missed?t().moved(S.minutes):'')+t().aheadS(S.lastNumber))}
@@ -81,7 +83,7 @@ function draw(){
  tick();
 }
 // waiting: plain, then yellow, then blinking yellow. Called: green, red after the warning time, grey when time is up.
-function mood(){if(!S||!id)return'';const now=Date.now()+skew;
+function mood(){if(!S||!id||S.type==='none')return'';const now=Date.now()+skew;
  if(S.status==='waiting')return S.ahead<=1?'next':S.ahead<=S.near?'near':'';
  if(S.status==='called')return now>=S.deadline?'expired':now>=S.warnAt?'late':'called';
  return S.status==='noshow'?'expired':''}
@@ -114,7 +116,7 @@ async function subscribe(){const reg=await navigator.serviceWorker.ready;
 async function enable(){notifErr='';$('enable').disabled=true;try{if(await Notification.requestPermission()==='granted')await subscribe()}catch(e){console.log(e);notifErr=1}draw()}
 const resub=()=>{if(canPush&&id&&Notification.permission==='granted')subscribe().catch(e=>console.log(e))};
 $('find').onsubmit=async e=>{e.preventDefault();$('err').textContent='';try{const v=await post('lookup',{phone:$('phone').value});id=v.id;store.set('id',id);S=null;take(v);connect();resub()}catch(x){put($('err'),t().e[x.error]||t().err)}};
-$('other').onclick=()=>{asking=false;id=S=null;subbed=false;store.set('id',null);if(ws){ws.onclose=null;ws.close();ws=null}draw();$('phone').focus()};
+$('other').onclick=$('again').onclick=()=>{asking=false;id=S=null;subbed=false;store.set('id',null);if(ws){ws.onclose=null;ws.close();ws=null}draw();$('phone').focus()};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 draw();fetch(API+'info').then(r=>r.json()).then(i=>{info=i;draw();connect();resub()}).catch(()=>{connect();put($('err'),t().err)});
 </script></body></html>
