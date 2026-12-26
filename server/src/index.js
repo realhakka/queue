@@ -63,11 +63,17 @@ const MSG = {
   },
 };
 
-const SAMPLE = [
-  ['1', 2, 60, 60, 'round'], ['2', 2, 240, 60, 'round'], ['3', 2, 420, 60, 'round'],
-  ['4', 4, 60, 240, 'square'], ['5', 4, 240, 240, 'square'], ['6', 4, 420, 240, 'square'],
-  ['7', 6, 640, 60, 'wide'], ['8', 6, 640, 240, 'wide'], ['9', 8, 640, 420, 'wide'],
-].map(([label, seats, x, y, shape], i) => ({ id: 't' + i, label, seats, x, y, shape, area: 'Indoor' }));
+// Real Hakka's floor: label, position, shape. Seats start empty (0) and are set in Seating > Edit layout.
+const FLOOR = [
+  ['A1', 850, 695, 'square'], ['A2', 700, 695, 'square'], ['A3', 565, 695, 'square'], ['A4', 410, 695, 'square'],
+  ['A5', 280, 695, 'square'], ['B1', 745, 535, 'round'], ['B2', 590, 535, 'round'], ['B3', 410, 535, 'round'],
+  ['B4', 235, 535, 'round'], ['B5', 235, 395, 'round'], ['B6', 410, 395, 'round'], ['B7', 590, 395, 'round'],
+  ['C1', 30, 710, 'square'], ['C2', 30, 605, 'square'], ['C3', 30, 515, 'square'], ['C4', 30, 410, 'square'],
+  ['C5', 30, 300, 'square'], ['C6', 30, 165, 'square'], ['C7', 30, 50, 'square'], ['D1', 785, 285, 'square'],
+  ['D2', 655, 285, 'square'], ['D3', 520, 285, 'square'], ['D4', 360, 285, 'square'], ['D5', 205, 285, 'square'],
+  ['D6', 205, 165, 'square'], ['D7', 360, 165, 'square'], ['D8', 520, 165, 'square'], ['VIP 1', 380, 5, 'large'],
+  ['VIP 2', 200, 5, 'large'],
+].map(([label, x, y, shape]) => ({ id: 't-' + label.replace(' ', '').toLowerCase(), label, seats: 0, x, y, shape, area: 'Main' }));
 
 export class Queue extends DurableObject {
   constructor(ctx, env) {
@@ -78,7 +84,7 @@ export class Queue extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       const s = ctx.storage;
       this.cfg = { name: 'Real Hakka', minutes: 15, warn: 10, back: 6, near: 3, ...(await s.get('cfg')) };
-      this.tables = (await s.get('tables')) ?? SAMPLE;
+      this.tables = (await s.get('tables')) ?? FLOOR;
       this.busy = (await s.get('busy')) ?? [];          // walk-in tables marked by hand
       this.sessions = (await s.get('sessions')) ?? {};
       this.day = (await s.get('day')) ?? dayNo();
@@ -363,7 +369,7 @@ export class Queue extends DurableObject {
         need(Array.isArray(b.tables) && b.tables.length <= 200, 'bad');
         const seen = new Set();
         const next = b.tables.map((t) => {
-          const o = { id: str(t.id, 40), label: str(t.label, 8), seats: clamp(t.seats, 1, 50, 2), x: clamp(t.x, 0, 980, 0), y: clamp(t.y, 0, 620, 0), shape: ['round', 'square', 'wide', 'tall'].includes(t.shape) ? t.shape : 'square', area: str(t.area, 30) || 'Indoor' };
+          const o = { id: str(t.id, 40), label: str(t.label, 8), seats: clamp(t.seats, 0, 50, 0), x: clamp(t.x, 0, 980, 0), y: clamp(t.y, 0, 780, 0), shape: ['round', 'square', 'wide', 'tall', 'large'].includes(t.shape) ? t.shape : 'square', area: str(t.area, 30) || 'Main' };
           need(o.id && o.label, 'label'); need(!seen.has(o.label.toLowerCase()), 'duplabel'); seen.add(o.label.toLowerCase());
           return o;
         });
