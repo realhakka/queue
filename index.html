@@ -24,7 +24,8 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 </style></head><body>
 <header><img src="logo-black.png" id="logo" alt="客家本色 Real Hakka"><span id="outlet"></span></header>
 <main>
-<form id="find" hidden><h1 data-t="title"></h1><label><span data-t="phone"></span><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0812 3456 7890" required></label>
+<form id="find" hidden><h1 data-t="title"></h1><label><span data-t="phone" id="phoneL"></span><input id="phone" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="7890" required></label>
+<label id="initL"><span data-t="initial"></span><input id="initial" maxlength="1" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="B" required></label>
 <button class="main" data-t="check"></button><p class="err" id="err" role="alert"></p></form>
 <section id="none" class="ticket" hidden style="-webkit-mask:none;mask:none;padding:44px 24px"><div class="state" style="padding:0"><b data-t="closed"></b><p data-t="closedS"></p></div></section>
 <button class="quiet" id="again" data-t="other" hidden></button>
@@ -37,20 +38,20 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <footer><span class="langs" role="group" aria-label="Language / Bahasa"><button type="button" data-lang="en" aria-label="English">EN</button><button type="button" data-lang="id" aria-label="Bahasa Indonesia">ID</button></span></footer>
 <script src="config.js"></script><script src="lang.js"></script>
 <script>
-const T={id:{title:'Cek nomor antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',yours:'Nomor antrian Anda',other:'Cek nomor HP lain',pax:n=>n+' orang',
+const T={id:{title:'Cek nomor antrian Anda',phone:'4 angka terakhir nomor HP Anda',full:'Nomor HP lengkap',initial:'Huruf pertama nama Anda',check:'Lihat antrian',yours:'Nomor antrian Anda',other:'Cek antrian lain',pax:n=>n+' orang',
  ahead:n=>n?n+' antrian lagi':'Anda berikutnya',aheadS:l=>(l?`Terakhir dipanggil: nomor ${l}. `:'')+'Halaman ini diperbarui otomatis.',moved:()=>'Nomor Anda sudah dikembalikan ke antrian. ',
  called:'Giliran Anda! Silakan masuk',calledS:'Tunjukkan nomor ini ke staf. Jika waktunya habis, nomor Anda hangus.',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu nomor Anda hangus.',noshow:'Nomor Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Nomor Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Nomor Anda sudah selesai digunakan.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
  ask:'Dapatkan notifikasi saat giliran Anda hampir tiba dan saat dipanggil.',enable:'Aktifkan notifikasi',on:'Notifikasi aktif di HP ini',onS:'Halaman ini boleh ditutup.',
  blocked:'Notifikasi diblokir di browser ini. Izinkan lewat pengaturan situs, atau biarkan halaman ini terbuka.',none:'Browser ini tidak mendukung notifikasi. Biarkan halaman ini terbuka, atau buka lewat Chrome.',
- ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, masukkan nomor HP lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
- e:{notfound:'Nomor HP ini belum ada di antrian hari ini. Cek lagi, atau tanyakan ke staf.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
-en:{title:'Check your queue number',phone:'The phone number you gave our staff',check:'Show my place',yours:'Your queue number',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
+ ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, isi data Anda lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
+ e:{notfound:'Data ini tidak ada di antrian hari ini. Cek lagi, atau tanyakan ke staf.',phone:'Nomor HP belum lengkap.',initial:'Isi huruf pertama nama Anda.',many:'Ada tamu lain dengan data yang sama. Masukkan nomor HP lengkap Anda.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
+en:{title:'Check your queue number',phone:'Last 4 digits of your phone number',full:'Full phone number',initial:'First letter of your name',check:'Show my place',yours:'Your queue number',other:'Check another queue number',pax:n=>n+(n==1?' person':' people'),
  ahead:n=>n?n+(n==1?' group':' groups')+' before you':'You are next',aheadS:l=>(l?`Last called: number ${l}. `:'')+'This page updates by itself.',moved:()=>'You have been put back in the queue. ',
  called:"It's your turn! Please come in",calledS:'Show this number to our staff. If the time runs out, your number expires.',late:'Please come in now',lateS:'Your time is almost up. After that, your number expires.',noshow:'Your number has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my queue number',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',closed:"You don't have a queue number",closedS:'Your number has been used.',cancelled:'Queue number cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
  ask:'Get a notification when your turn is close and when you are called.',enable:'Turn on notifications',on:'Notifications are on for this phone',onS:'You can close this page.',
  blocked:'Notifications are blocked in this browser. Allow them in the site settings, or keep this page open.',none:'This browser does not support notifications. Keep this page open, or open it in Chrome.',
- ios:'To receive notifications on an iPhone:',ios1:'Open this page in Safari and tap the Share button',ios2:'Choose "Add to Home Screen"',ios3:'Open it from the new icon, enter your phone number again, then turn on notifications',iosS:'Or simply keep this page open.',
- e:{notfound:"This phone number is not in today's queue. Check it, or ask our staff.",phone:'The phone number is incomplete.',slow:'Too many attempts. Try again in a few minutes.'},err:'Could not connect. Try again.',failed:'Notifications could not be turned on. Try again, or keep this page open.'}};
+ ios:'To receive notifications on an iPhone:',ios1:'Open this page in Safari and tap the Share button',ios2:'Choose "Add to Home Screen"',ios3:'Open it from the new icon, enter your details again, then turn on notifications',iosS:'Or simply keep this page open.',
+ e:{notfound:"These details are not in today's queue. Check them, or ask our staff.",phone:'The phone number is incomplete.',initial:'Enter the first letter of your name.',many:'Another guest has the same details. Enter your full phone number.',slow:'Too many attempts. Try again in a few minutes.'},err:'Could not connect. Try again.',failed:'Notifications could not be turned on. Try again, or keep this page open.'}};
 const $=i=>document.getElementById(i),store={get(k){try{return localStorage.getItem('rhq-'+k)}catch{}},set(k,v){try{v==null?localStorage.removeItem('rhq-'+k):localStorage.setItem('rhq-'+k,v)}catch{}}};
 // A QR from staff opens the guest's own number: .../queue/#n=<code>
 const scanned=()=>/^#n=([0-9a-f]{32})$/.exec(location.hash)?.[1];
@@ -115,8 +116,10 @@ async function subscribe(){const reg=await navigator.serviceWorker.ready;
  await post('subscribe',{id,sub:sub.toJSON(),lang});subbed=true;if(S)S.push=true;draw()}
 async function enable(){notifErr='';$('enable').disabled=true;try{if(await Notification.requestPermission()==='granted')await subscribe()}catch(e){console.log(e);notifErr=1}draw()}
 const resub=()=>{if(canPush&&id&&Notification.permission==='granted')subscribe().catch(e=>console.log(e))};
-$('find').onsubmit=async e=>{e.preventDefault();$('err').textContent='';try{const v=await post('lookup',{phone:$('phone').value});id=v.id;store.set('id',id);S=null;take(v);connect();resub()}catch(x){put($('err'),t().e[x.error]||t().err)}};
-$('other').onclick=$('again').onclick=()=>{asking=false;id=S=null;subbed=false;store.set('id',null);if(ws){ws.onclose=null;ws.close();ws=null}draw();$('phone').focus()};
+// two guests with the same 4 digits and letter: ask for the whole number instead
+function askFull(on){const p=$('phone');p.maxLength=on?20:4;p.placeholder=on?'0812 3456 7890':'7890';p.value='';$('phoneL').dataset.t=on?'full':'phone';put($('phoneL'),t()[on?'full':'phone']);$('initL').hidden=on;$('initial').required=!on;if(on)p.focus();else $('initial').value=''}
+$('find').onsubmit=async e=>{e.preventDefault();$('err').textContent='';try{const v=await post('lookup',{phone:$('phone').value,initial:$('initial').value});id=v.id;store.set('id',id);S=null;take(v);connect();resub();askFull(false)}catch(x){if(x.error==='many')askFull(true);put($('err'),t().e[x.error]||t().err)}};
+$('other').onclick=$('again').onclick=()=>{asking=false;id=S=null;subbed=false;store.set('id',null);if(ws){ws.onclose=null;ws.close();ws=null}askFull(false);draw();$('phone').focus()};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 draw();fetch(API+'info').then(r=>r.json()).then(i=>{info=i;draw();connect();resub()}).catch(()=>{connect();put($('err'),t().err)});
 </script></body></html>

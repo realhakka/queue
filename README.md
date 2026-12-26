@@ -23,6 +23,7 @@ If the Worker gets a different address, change it in `config.js`. If the pages m
 - **Forgotten manager PIN:** in Cloudflare, add a secret called `STAFF_PIN` to the Worker. It replaces the manager PIN.
 - **Printed tickets:** the QR pop-up has "Print ticket", for 58 or 80 mm receipt printers installed on the staff device. Tick "Always print automatically" to print after each new guest.
 - **Hidden buttons:** WhatsApp and Edit are switched off in `staff.html`; change `SHOW` to bring them back.
+- **Checking a number:** guests type the last 4 digits of their phone number and the first letter of their name, or scan their QR. If two guests share both, the page asks for the full phone number.
 - **New day:** the queue clears at 04:00 WIB and phone numbers are deleted. The report keeps the number, name, pax, status and times for 90 days.
 - **Late guests:** the guest screen turns red after 10 minutes. After 15 it turns grey, the guest is marked as a no-show and the table is released. Staff can still mark them as arrived, or put them back behind 6 groups.
 - **Language:** English by default. Guests and staff can each choose EN or ID, and guest notifications follow the guest's choice.
