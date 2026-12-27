@@ -6,6 +6,7 @@ const UTC_OFFSET = 7;      // Jakarta (WIB)
 const DAY_STARTS_AT = 4;   // a new queue day starts at 04:00, so late-night guests stay on the same day
 const HOUR = 3600e3;
 const KEEP_DAYS = 90;       // report history; phone numbers are never kept in it
+const PAST_DAYS = 14;       // guests who came in, with phone and table, for lost items. Manager PIN only.
 
 export default {
   async fetch(req, env) {
@@ -92,6 +93,7 @@ export class Queue extends DurableObject {
       this.sessions = Object.fromEntries(Object.entries((await s.get('sessions')) ?? {}).map(([k, v]) => [k, typeof v === 'number' ? { at: v, role: 'manager' } : v]));
       this.fails = (await s.get('fails')) ?? {};        // kept in storage so a restart can't reset the limit
       this.day = (await s.get('day')) ?? dayNo();
+      this.past = (await s.get('p:' + this.day)) ?? [];   // today's guests who came in
       this.vapid = await s.get('vapid');
       if (!this.vapid) await s.put('vapid', (this.vapid = await newVapid()));
       this.entries = new Map([...(await s.list({ prefix: 'e:' })).values()].map((e) => [e.id, e]));
@@ -101,8 +103,22 @@ export class Queue extends DurableObject {
   }
 
   // ---------- queue helpers ----------
-  // The phone number is kept only while waiting or called. Arrived, cancelled or no-show: erased for good.
+  // On the queue record the phone number is kept only while waiting or called.
+  // Arrived guests keep it in the separate 14-day list (remember); cancelled and no-show guests lose it for good.
   save(e) { if (!['waiting', 'called'].includes(e.status)) e.phone = ''; this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
+  remember(e) {
+    let r = this.past.find((x) => x.id === e.id);
+    if (!r) this.past.push((r = { id: e.id, phone: e.phone }));
+    const tables = e.tables.map((t) => this.tables.find((x) => x.id === t)?.label).filter(Boolean);
+    Object.assign(r, { name: e.name, pax: e.pax, arrived: e.arrivedAt, tables: tables.length ? tables : r.tables || [] });
+    this.db.put('p:' + this.day, this.past);
+  }
+  async pastDays(from, to) {
+    const keys = [];
+    for (let d = from; d <= to; d++) keys.push('p:' + d);
+    const got = keys.length ? await this.db.get(keys) : new Map();
+    return keys.map((k) => ({ date: new Date(+k.slice(2) * 24 * HOUR).toISOString().slice(0, 10), rows: (got.get(k) || []).map(({ id, ...r }) => r) }));
+  }
   waiting() { return [...this.entries.values()].filter((e) => e.status === 'waiting').sort((a, b) => a.pos - b.pos); }
   ahead(e) { return this.waiting().findIndex((x) => x.id === e.id); }
   get(id) { const e = this.entries.get(String(id)); need(e, 'gone'); return e; }
@@ -145,6 +161,8 @@ export class Queue extends DurableObject {
       if (this.entries.size) this.db.put('h:' + this.day, [...this.entries.values()].map((e) => this.record(e)));
       for (const id of this.entries.keys()) this.db.delete('e:' + id);
       for (let d = this.day - KEEP_DAYS; d <= dayNo(now) - KEEP_DAYS; d++) this.db.delete('h:' + d);
+      for (let d = this.day - PAST_DAYS; d <= dayNo(now) - PAST_DAYS; d++) this.db.delete('p:' + d);
+      this.past = [];
       this.entries.clear(); this.busy = []; this.day = dayNo(now);
       this.db.put({ busy: this.busy, day: this.day });
       changed = true;
@@ -276,9 +294,21 @@ export class Queue extends DurableObject {
         if (c.staffPin && (await sha(c.staffSalt + pin)) === c.staffPin) return json({ token: this.newSession('staff') });
         fail(); need(false, 'pin');
       }
+      if (path === 'backup') {   // the Google Sheet asks once a day; finished days only
+        const key = (req.headers.get('Authorization') || '').replace('Bearer ', '');
+        if (!this.cfg.backup || (await sha(key)) !== this.cfg.backup) return json({ error: 'key' }, 401);
+        return json({ days: await this.pastDays(this.day - PAST_DAYS + 1, this.day - 1) });
+      }
       const tok = (req.headers.get('Authorization') || '').replace('Bearer ', '');
       if (!Object.hasOwn(this.sessions, tok)) return json({ error: 'login' }, 401);
       const manager = this.sessions[tok].role === 'manager';
+      if (path === 'past') { need(manager, 'manager'); return json({ days: await this.pastDays(this.day - PAST_DAYS + 1, this.day) }); }
+      if (path === 'backupkey') {   // shown once; only its hash is saved. A new key switches the old one off.
+        need(manager, 'manager');
+        const key = rid() + rid();
+        this.cfg.backup = await sha(key); this.db.put('cfg', this.cfg);
+        return json({ key });
+      }
       if (path === 'pin') {   // change one PIN; every other device using it is signed out
         need(manager, 'manager');
         const role = b.role === 'staff' ? 'staff' : 'manager', pin = str(b.pin, 50), c = this.cfg;
@@ -362,15 +392,17 @@ export class Queue extends DurableObject {
         return;
       }
       case 'recall': { const e = this.get(b.id); is(e, 'called'); e.lastCall = Date.now(); this.save(e); return this.notify(e, 'recall'); }
-      case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; this.save(e); return this.notifyIfRunning(); }
+      case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; this.remember(e); this.save(e); return this.notifyIfRunning(); }
       case 'cancel': { const e = this.get(b.id); is(e, 'called', 'waiting'); this.close(e, 'cancelled', 'staff'); e.tables = []; this.save(e); return this.notifyIfRunning(); }
       case 'left': { const e = this.get(b.id); is(e, 'arrived'); e.status = 'left'; e.tables = []; return this.save(e); }
       case 'requeue': {   // a late guest goes behind the next few groups; any other undo goes back to the front
         const e = this.get(b.id); is(e, 'called', 'arrived', 'cancelled', 'left', 'noshow');
-        for (const o of this.entries.values()) need(o === e || !e.phone || o.phone !== e.phone || !['waiting', 'called'].includes(o.status), 'dupphone');
+        const seen = this.past.find((x) => x.id === e.id), phone = e.phone || seen?.phone || '';   // undoing an arrival brings the number back
+        for (const o of this.entries.values()) need(o === e || !phone || o.phone !== phone || !['waiting', 'called'].includes(o.status), 'dupphone');
         const w = this.waiting(), late = e.status === 'noshow', i = late ? Math.min(this.cfg.back, w.length) : 0;
         const pos = !w.length ? 1 : i === w.length ? w[i - 1].pos + 1 : i === 0 ? w[0].pos - 1 : (w[i - 1].pos + w[i].pos) / 2;
-        Object.assign(e, { status: 'waiting', calledAt: 0, endAt: 0, by: null, warned: false, pos });
+        Object.assign(e, { status: 'waiting', calledAt: 0, endAt: 0, by: null, warned: false, pos, phone });
+        if (seen) { this.past = this.past.filter((x) => x !== seen); this.db.put('p:' + this.day, this.past); }
         if (late) { e.nearSent = false; this.notify(e, 'back', i); }
         return this.save(e);
       }
@@ -381,7 +413,7 @@ export class Queue extends DurableObject {
           need(this.tables.some((x) => x.id === t), 'gone');
           need(!this.busy.includes(t) && ![...this.entries.values()].some((o) => o !== e && o.tables.includes(t)), 'tabletaken');
         }
-        e.tables = ids; return this.save(e);
+        e.tables = ids; if (e.status === 'arrived') this.remember(e); return this.save(e);
       }
       case 'walkin': {
         const t = String(b.table);
