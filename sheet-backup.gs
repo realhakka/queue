@@ -1,3 +1,4 @@
+/** @OnlyCurrentDoc  This script may only touch the Sheet it lives in. */
 // Real Hakka queue: copies yesterday's guests into this Sheet every morning.
 // Paste into Extensions > Apps Script, save, reload the Sheet, then use the menu "Queue backup > Set up".
 const SERVER = 'https://queue.nrmfb.workers.dev/api/backup';

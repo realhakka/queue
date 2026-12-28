@@ -26,6 +26,7 @@ If the Worker gets a different address, change it in `config.js`. If the pages m
 - **Checking a number:** guests type their full phone number, or scan their QR.
 - **Numbers and names:** a number only ever means the place in line (1, 2, 3…), on the staff list and on the guest's phone. It moves up and is not tied to a guest, so call guests by name.
 - **Phone numbers:** staff see a number while the guest is waiting or called. Cancelled and no-show: erased at once. Arrived: kept 14 days with name, pax and table on the Guests page (manager PIN), then erased.
+- **Direct printing on Android:** in the QR pop-up tick "Print straight through RawBT". The ticket goes to the RawBT app as a picture and prints without the print screen.
 - **Google Sheet:** `sheet-backup.gs` copies each finished day into a private Sheet every morning, using a key made in Settings. It also removes rows older than 14 days.
 - **New day:** the queue clears at 04:00 WIB, with any phone numbers left. The report keeps the name, pax, status and times for 90 days.
 - **Late guests:** the guest screen turns red after 10 minutes. After 15 it turns grey, the guest is marked as a no-show and the table is released. Staff can still mark them as arrived, or put them back behind 6 groups.
