@@ -119,7 +119,7 @@ export class Queue extends DurableObject {
     const got = keys.length ? await this.db.get(keys) : new Map();
     return keys.map((k) => ({ date: new Date(+k.slice(2) * 24 * HOUR).toISOString().slice(0, 10), rows: (got.get(k) || []).map(({ id, ...r }) => r) }));
   }
-  waiting() { return [...this.entries.values()].filter((e) => e.status === 'waiting').sort((a, b) => a.pos - b.pos); }
+  waiting() { return [...this.entries.values()].filter((e) => e.status === 'waiting').sort((a, b) => a.pos - b.pos || a.addedAt - b.addedAt); }
   ahead(e) { return this.waiting().findIndex((x) => x.id === e.id); }
   get(id) { const e = this.entries.get(String(id)); need(e, 'gone'); return e; }
 
@@ -385,9 +385,8 @@ export class Queue extends DurableObject {
     };
     switch (b.action) {
       case 'add': {
-        const w = this.waiting();
         const id = rid();
-        this.save({ id, ...details(), status: 'waiting', pos: w.length ? w.at(-1).pos + 1 : 1, addedAt: Date.now(), calledAt: 0, lastCall: 0, missed: 0, nearSent: false, tables: [], subs: [] });
+        this.save({ id, ...details(), status: 'waiting', pos: Math.floor(Math.max(0, ...[...this.entries.values()].map((x) => x.pos))) + 1, addedAt: Date.now(), calledAt: 0, lastCall: 0, missed: 0, nearSent: false, tables: [], subs: [] });
         return { id };
       }
       case 'edit': { const e = this.get(b.id); Object.assign(e, details(e.id)); return this.save(e); }
@@ -401,12 +400,12 @@ export class Queue extends DurableObject {
       case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; this.remember(e); this.save(e); return this.notifyIfRunning(); }
       case 'cancel': { const e = this.get(b.id); is(e, 'called', 'waiting'); this.close(e, 'cancelled', 'staff'); e.tables = []; this.save(e); return this.notifyIfRunning(); }
       case 'left': { const e = this.get(b.id); is(e, 'arrived'); e.status = 'left'; e.tables = []; return this.save(e); }
-      case 'requeue': {   // a late guest goes behind the next few groups; any other undo goes back to the front
+      case 'requeue': {   // a late guest goes behind the next few groups; a mistaken cancel gets its old place back; any other undo goes to the front
         const e = this.get(b.id); is(e, 'called', 'arrived', 'cancelled', 'left', 'noshow');
         const seen = this.past.find((x) => x.id === e.id), phone = e.phone || seen?.phone || '';   // undoing an arrival brings the number back
         for (const o of this.entries.values()) need(o === e || !phone || o.phone !== phone || !['waiting', 'called'].includes(o.status), 'dupphone');
         const w = this.waiting(), late = e.status === 'noshow', i = late ? Math.min(this.cfg.back, w.length) : 0;
-        const pos = !w.length ? 1 : i === w.length ? w[i - 1].pos + 1 : i === 0 ? w[0].pos - 1 : (w[i - 1].pos + w[i].pos) / 2;
+        const pos = e.status === 'cancelled' ? e.pos : !w.length ? 1 : i === w.length ? w[i - 1].pos + 1 : i === 0 ? w[0].pos - 1 : (w[i - 1].pos + w[i].pos) / 2;
         Object.assign(e, { status: 'waiting', calledAt: 0, endAt: 0, by: null, warned: false, pos, phone });
         if (seen) { this.past = this.past.filter((x) => x !== seen); this.db.put('p:' + this.day, this.past); }
         if (late) { e.nearSent = false; this.notify(e, 'back', i); }
