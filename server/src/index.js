@@ -417,8 +417,16 @@ export class Queue extends DurableObject {
         const ids = [...new Set(Array.isArray(b.tables) ? b.tables.map(String) : [])];
         for (const t of ids) {
           need(this.tables.some((x) => x.id === t), 'gone');
-          need(!this.busy.includes(t) && ![...this.entries.values()].some((o) => o !== e && o.tables.includes(t)), 'tabletaken');
+          // an occupied table may go straight to a new guest; only a table kept for someone who has not arrived is refused
+          need(![...this.entries.values()].some((o) => o !== e && o.status !== 'arrived' && o.tables.includes(t)), 'tabletaken');
         }
+        for (const o of this.entries.values()) {
+          if (o === e || !o.tables.some((t) => ids.includes(t))) continue;
+          o.tables = o.tables.filter((t) => !ids.includes(t));   // the 14-day list keeps where they sat
+          if (!o.tables.length) o.status = 'left';
+          this.save(o);
+        }
+        if (this.busy.some((t) => ids.includes(t))) { this.busy = this.busy.filter((t) => !ids.includes(t)); this.db.put('busy', this.busy); }
         e.tables = ids; if (e.status === 'arrived') this.remember(e); return this.save(e);
       }
       case 'walkin': {
