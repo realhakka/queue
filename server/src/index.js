@@ -157,13 +157,19 @@ export class Queue extends DurableObject {
   sweep() {
     const now = Date.now();
     let changed = false;
-    if (dayNo(now) !== this.day) {
-      if (this.entries.size) this.db.put('h:' + this.day, [...this.entries.values()].map((e) => this.record(e)));
-      for (const id of this.entries.keys()) this.db.delete('e:' + id);
-      for (let d = this.day - KEEP_DAYS; d <= dayNo(now) - KEEP_DAYS; d++) this.db.delete('h:' + d);
-      for (let d = this.day - PAST_DAYS; d <= dayNo(now) - PAST_DAYS; d++) this.db.delete('p:' + d);
-      this.past = [];
-      this.entries.clear(); this.busy = []; this.day = dayNo(now);
+    // New day at 04:00. Each guest is judged by the day they were added, never by a remembered day alone:
+    // the server sleeps at night, so it may only find out about the new day when it wakes up.
+    const today = dayNo(now), old = [...this.entries.values()].filter((e) => dayNo(e.addedAt) < today);
+    if (old.length || this.day !== today) {
+      const days = new Map();
+      for (const e of old) { const d = dayNo(e.addedAt); days.set(d, [...(days.get(d) || []), e]); }
+      for (const [d, list] of days) this.db.put('h:' + d, list.map((e) => this.record(e)));
+      for (const e of old) { this.db.delete('e:' + e.id); this.entries.delete(e.id); }
+      const first = Math.min(this.day, ...days.keys());
+      for (let d = first - KEEP_DAYS; d <= today - KEEP_DAYS; d++) this.db.delete('h:' + d);
+      for (let d = first - PAST_DAYS; d <= today - PAST_DAYS; d++) this.db.delete('p:' + d);
+      if (this.day !== today) this.past = [];
+      this.busy = []; this.day = today;
       this.db.put({ busy: this.busy, day: this.day });
       changed = true;
     }
