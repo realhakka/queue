@@ -21,12 +21,13 @@ If the Worker gets a different address, change it in `config.js`. If the pages m
 - **Two PINs:** the manager PIN opens everything. The staff PIN hides Settings and "Edit layout". PINs are stored scrambled on the server, never in this repository.
 - **Encryption:** every saved record is encrypted with AES-256. The key (`DATA_KEY`) is created inside Cloudflare on the first build and is not in this repository. Do not delete it: saved data can't be read without it.
 - **Forgotten manager PIN:** in Cloudflare, add a secret called `STAFF_PIN` to the Worker. It replaces the manager PIN.
-- **Printed tickets:** the QR pop-up has "Print ticket", for 58 or 80 mm receipt printers installed on the staff device. Tick "Always print automatically" to print after each new guest.
-- **Hidden buttons:** WhatsApp and Edit are switched off in `staff.html`; change `SHOW` to bring them back.
+- **Printed tickets:** the QR pop-up has "Print ticket", for 58 or 80 mm receipt printers installed on the staff device. Tick "Always print automatically" to print after each new guest. "Baby chair" is printed for guests who need one.
+- **WhatsApp:** "Send by WhatsApp" in the QR pop-up opens WhatsApp with the message and the guest's own link ready; staff tap send. It goes out from the WhatsApp on that device and is free.
+- **Hidden buttons:** the WhatsApp and Edit buttons on the guest cards are switched off in `staff.html`; change `SHOW` to bring them back.
 - **Checking a number:** guests type their full phone number, or scan their QR.
 - **Numbers and names:** a number only ever means the place in line (1, 2, 3…), on the staff list and on the guest's phone. It moves up and is not tied to a guest, so call guests by name.
 - **Phone numbers:** staff see a number while the guest is waiting or called. Cancelled and no-show: erased at once. Arrived: kept 14 days with name, pax and table on the Guests page (manager PIN), then erased.
-- **Direct printing on Android:** in the QR pop-up tick "Print straight through RawBT". The ticket goes to the RawBT app as a picture and prints without the print screen.
+- **Direct printing on Android (off for now):** set `RAWBT` to `true` in `staff.html` to show the tick "Print straight through RawBT" in the QR pop-up. The ticket goes to the RawBT app as a picture and prints without the print screen.
 - **Google Sheet:** `sheet-backup.gs` copies each finished day into a private Sheet every morning, using a key made in Settings. It also removes rows older than 14 days.
 - **New day:** the queue clears at 04:00 WIB, with any phone numbers left. The report keeps the name, pax, status and times for 90 days.
 - **Late guests:** the guest screen turns red after 10 minutes. After 15 it turns grey, the guest is marked as a no-show and the table is released. Staff can still mark them as arrived, or put them back behind 6 groups.
