@@ -22,8 +22,8 @@ If the Worker gets a different address, change it in `config.js`. If the pages m
 - **Encryption:** every saved record is encrypted with AES-256. The key (`DATA_KEY`) is created inside Cloudflare on the first build and is not in this repository. Do not delete it: saved data can't be read without it.
 - **Forgotten manager PIN:** in Cloudflare, add a secret called `STAFF_PIN` to the Worker. It replaces the manager PIN.
 - **Printed tickets:** the QR pop-up has "Print ticket", for 58 or 80 mm receipt printers installed on the staff device. Tick "Always print automatically" to print after each new guest. "Baby chair" is printed for guests who need one.
-- **WhatsApp:** "Send by WhatsApp" in the QR pop-up opens WhatsApp with the message and the guest's own link ready; staff tap send. It goes out from the WhatsApp on that device and is free.
-- **Hidden buttons:** the WhatsApp and Edit buttons on the guest cards are switched off in `staff.html`; change `SHOW` to bring them back.
+- **WhatsApp:** "Send by WhatsApp" in the QR pop-up opens WhatsApp with the message and the guest's own link ready; staff tap send. It goes out from the WhatsApp on that device and is free. Called guests have a "WhatsApp" button on their card, with the "it is now your turn" message. The greeting follows Jakarta time.
+- **Hidden buttons:** Call again, Edit, and WhatsApp on waiting guests are switched off in `staff.html`; change `SHOW` to bring them back.
 - **Checking a number:** guests type their full phone number, or scan their QR.
 - **Numbers and names:** a number only ever means the place in line (1, 2, 3…), on the staff list and on the guest's phone. It moves up and is not tied to a guest, so call guests by name.
 - **Phone numbers:** staff see a number while the guest is waiting or called. Cancelled and no-show: erased at once. Arrived: kept 14 days with name, pax and table on the Guests page (manager PIN), then erased.
