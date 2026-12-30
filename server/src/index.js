@@ -7,6 +7,7 @@ const DAY_STARTS_AT = 4;   // a new queue day starts at 04:00, so late-night gue
 const HOUR = 3600e3;
 const KEEP_DAYS = 90;       // report history; phone numbers are never kept in it
 const PAST_DAYS = 14;       // arrived, cancelled and no-show guests, with phone and table. Manager PIN only.
+const HOLD = 90, STAY = 120; // reservations: a table is kept from HOLD minutes before; two bookings on one table are at least STAY minutes apart
 
 export default {
   async fetch(req, env) {
@@ -35,6 +36,7 @@ class Oops extends Error {}
 const need = (ok, code) => { if (!ok) throw new Oops(code); };
 
 // 0812…, 812…, +62 812…, 62812… all become 62812…
+const bookDay = (r) => Date.parse(r.date) / 864e5;   // same day count as dayNo
 export function phoneKey(raw) {
   const s = String(raw ?? '').trim();
   let d = s.replace(/\D/g, '');
@@ -66,7 +68,9 @@ const MSG = {
   },
 };
 
-// Real Hakka's floor: label, position, shape. Seats start empty (0) and are set in Seating > Edit layout.
+// Real Hakka's floor: label, position, shape. SEATS is a guide only (tables get joined, chairs get added); change it in Seating > Edit layout.
+const SEATS = { A1: 2, A2: 4, A3: 4, A4: 4, A5: 2, C1: 4, C2: 2, C3: 4, C4: 2, C5: 4, C6: 2, C7: 4, 'VIP 1': 8, 'VIP 2': 8 };
+const seatsOf = (label) => SEATS[label] || (/^B[1-7]$/.test(label) ? 6 : /^D[1-8]$/.test(label) ? 4 : 0);
 const FLOOR = [
   ['A1', 867, 851, 'square'], ['A2', 720, 851, 'square'], ['A3', 573, 851, 'square'], ['A4', 425, 851, 'square'],
   ['A5', 278, 851, 'square'], ['B1', 823, 659, 'round'], ['B2', 642, 659, 'round'], ['B3', 448, 659, 'round'],
@@ -76,7 +80,7 @@ const FLOOR = [
   ['D2', 720, 330, 'square'], ['D3', 573, 330, 'square'], ['D4', 425, 330, 'square'], ['D5', 278, 330, 'square'],
   ['D6', 278, 204, 'square'], ['D7', 425, 204, 'square'], ['D8', 573, 204, 'square'], ['VIP 1', 317, 13, 'large'],
   ['VIP 2', 13, 13, 'large'],
-].map(([label, x, y, shape]) => ({ id: 't-' + label.replace(' ', '').toLowerCase(), label, seats: 0, x, y, shape, area: 'Main' }));
+].map(([label, x, y, shape]) => ({ id: 't-' + label.replace(' ', '').toLowerCase(), label, seats: seatsOf(label), x, y, shape, area: 'Main' }));
 
 export class Queue extends DurableObject {
   constructor(ctx, env) {
@@ -88,6 +92,7 @@ export class Queue extends DurableObject {
       await s.open();
       this.cfg = { name: 'Real Hakka', minutes: 15, warn: 10, back: 6, near: 3, ...(await s.get('cfg')) };
       this.tables = (await s.get('tables')) ?? FLOOR;
+      if (this.tables.every((t) => !t.seats)) this.tables = this.tables.map((t) => ({ ...t, seats: seatsOf(t.label) }));   // a layout saved before seats were known
       this.busy = (await s.get('busy')) ?? [];          // walk-in tables marked by hand
       // token -> { at, role }. 'manager' can change settings, 'staff' cannot.
       this.sessions = Object.fromEntries(Object.entries((await s.get('sessions')) ?? {}).map(([k, v]) => [k, typeof v === 'number' ? { at: v, role: 'manager' } : v]));
@@ -97,6 +102,7 @@ export class Queue extends DurableObject {
       this.vapid = await s.get('vapid');
       if (!this.vapid) await s.put('vapid', (this.vapid = await newVapid()));
       this.entries = new Map([...(await s.list({ prefix: 'e:' })).values()].map((e) => [e.id, e]));
+      this.bookings = new Map([...(await s.list({ prefix: 'r:' })).values()].map((x) => [x.id, x]));   // reservations
       for (const e of this.entries.values()) if (e.phone && ['arrived', 'left'].includes(e.status)) this.save(e);   // closed before this rule existed
       await s.flush();
     });
@@ -113,6 +119,36 @@ export class Queue extends DurableObject {
     const tables = e.tables.map((t) => this.tables.find((x) => x.id === t)?.label).filter(Boolean);
     Object.assign(r, { name: e.name, pax: e.pax, status: e.status, time: e.endAt, arrived: e.status === 'arrived' ? e.arrivedAt : null, tables: tables.length ? tables : r.tables || [] });
     this.db.put('p:' + this.day, this.past);
+  }
+  forget(id) { if (this.past.some((x) => x.id === id)) { this.past = this.past.filter((x) => x.id !== id); this.db.put('p:' + this.day, this.past); } }
+
+  // ---------- reservations (staff only; never part of the queue) ----------
+  saveBooking(r) { this.bookings.set(r.id, r); this.db.put('r:' + r.id, r); }
+  booking(id) { const r = this.bookings.get(String(id)); need(r, 'gone'); return r; }
+  bookedAt(r) { return Date.parse(`${r.date}T${r.time}:00+07:00`); }
+  // The reservation this table is being kept for right now, if any.
+  keptFor(table) { return [...this.bookings.values()].find((r) => r.status === 'booked' && r.tables.includes(table) && bookDay(r) === this.day && Date.now() >= this.bookedAt(r) - HOLD * 60e3); }
+  bookingFree(r) {   // no other reservation on the same table around the same time
+    for (const o of this.bookings.values()) need(o.id === r.id || o.status !== 'booked' || !o.tables.some((t) => r.tables.includes(t)) || Math.abs(this.bookedAt(o) - this.bookedAt(r)) >= STAY * 60e3, 'resclash');
+  }
+  closeBooking(r, status) { Object.assign(r, { status, endAt: Date.now() }); this.remember(r); this.saveBooking(r); }
+  // Seats an entry. Whoever sat there before is marked as left.
+  seat(e, ids, anyway) {   // anyway: staff confirmed using a table that is kept for a reservation
+    for (const t of ids) {
+      need(this.tables.some((x) => x.id === t), 'gone');
+      // an occupied table may go straight to a new guest; only a table kept for someone who has not arrived is refused
+      need(![...this.entries.values()].some((o) => o !== e && o.status !== 'arrived' && o.tables.includes(t)), 'tabletaken');
+      const r = e.tables.includes(t) ? null : this.keptFor(t);
+      need(!r || r.id === e.res || anyway, 'reserved');
+    }
+    for (const o of this.entries.values()) {
+      if (o === e || !o.tables.some((t) => ids.includes(t))) continue;
+      o.tables = o.tables.filter((t) => !ids.includes(t));   // the 14-day list keeps where they sat
+      if (!o.tables.length) o.status = 'left';
+      this.save(o);
+    }
+    if (this.busy.some((t) => ids.includes(t))) { this.busy = this.busy.filter((t) => !ids.includes(t)); this.db.put('busy', this.busy); }
+    e.tables = ids;
   }
   async pastDays(from, to) {
     const keys = [];
@@ -169,6 +205,11 @@ export class Queue extends DurableObject {
       const first = Math.min(this.day, ...days.keys());
       for (let d = first - KEEP_DAYS; d <= today - KEEP_DAYS; d++) this.db.delete('h:' + d);
       for (let d = first - PAST_DAYS; d <= today - PAST_DAYS; d++) this.db.delete('p:' + d);
+      for (const x of this.bookings.values()) {
+        const d = bookDay(x);
+        if (d <= today - PAST_DAYS) { this.db.delete('r:' + x.id); this.bookings.delete(x.id); }
+        else if (d < today && x.status === 'booked') { if (d === this.day) this.closeBooking(x, 'noshow'); else { x.status = 'noshow'; this.saveBooking(x); } }   // never marked: counts as a no-show
+      }
       if (this.day !== today) this.past = [];
       this.busy = []; this.day = today;
       this.db.put({ busy: this.busy, day: this.day });
@@ -200,7 +241,8 @@ export class Queue extends DurableObject {
   staffView() {
     return {
       type: 'staff', hasStaffPin: !!this.cfg.staffPin, now: Date.now(), events: this.events, cfg: this.publicCfg(), pinLocked: !!this.env.STAFF_PIN,
-      tables: this.tables, busy: this.busy,
+      tables: this.tables, busy: this.busy, day: this.day, hold: HOLD, stay: STAY,
+      bookings: [...this.bookings.values()].filter((r) => bookDay(r) >= this.day),
       entries: [...this.entries.values()].map(({ subs, ...e }) => ({ ...e, push: subs.length })),
     };
   }
@@ -402,39 +444,52 @@ export class Queue extends DurableObject {
       case 'recall': { const e = this.get(b.id); is(e, 'called'); e.lastCall = Date.now(); this.save(e); return this.notify(e, 'recall'); }
       case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; this.remember(e); this.save(e); return this.notifyIfRunning(); }
       case 'cancel': { const e = this.get(b.id); is(e, 'called', 'waiting'); this.close(e, 'cancelled', 'staff'); e.tables = []; this.remember(e); this.save(e); return this.notifyIfRunning(); }
+      case 'book': {   // new reservation, or a change to one (id)
+        const old = b.id ? this.booking(b.id) : null; if (old) is(old, 'booked');
+        const x = { id: old?.id || rid(), status: 'booked', createdAt: old?.createdAt || Date.now(), date: str(b.date, 10), time: str(b.time, 5), name: str(b.name, 60), phone: phoneKey(b.phone), pax: +b.pax, babyChair: b.babyChair === true, note: str(b.note, 200), tables: [...new Set(Array.isArray(b.tables) ? b.tables.map(String) : [])] };
+        need(/^\d{4}-\d\d-\d\d$/.test(x.date) && bookDay(x) >= this.day && bookDay(x) <= this.day + 366, 'resdate');
+        need(/^([01]\d|2[0-3]):[0-5]\d$/.test(x.time) && x.time >= '04:00', 'restime');
+        need(x.name, 'name'); need(x.phone, 'phone'); need(Number.isInteger(x.pax) && x.pax >= 1 && x.pax <= 99, 'pax');
+        for (const t of x.tables) need(this.tables.some((y) => y.id === t), 'gone');
+        this.bookingFree(x); this.saveBooking(x);
+        return { id: x.id };
+      }
+      case 'bookarrive': {   // straight to the table, without the queue
+        const x = this.booking(b.id); is(x, 'booked'); need(bookDay(x) === this.day, 'resdate');
+        const now = Date.now(), e = { id: rid(), number: String(Math.max(0, ...[...this.entries.values()].map((y) => parseInt(y.number, 10) || 0)) + 1), name: x.name, phone: x.phone, pax: x.pax, babyChair: x.babyChair, status: 'arrived', res: x.id, pos: 0, addedAt: now, calledAt: 0, endAt: now, arrivedAt: now, lastCall: 0, missed: 0, nearSent: true, tables: [], subs: [] };
+        this.seat(e, x.tables); this.remember(e); this.save(e);
+        x.status = 'arrived'; x.endAt = now; return this.saveBooking(x);
+      }
+      case 'bookclose': { const x = this.booking(b.id); is(x, 'booked'); return this.closeBooking(x, b.status === 'noshow' ? 'noshow' : 'cancelled'); }
+      case 'bookundo': {
+        const x = this.booking(b.id); is(x, 'cancelled', 'noshow'); need(bookDay(x) >= this.day, 'resdate');
+        this.bookingFree(x); x.status = 'booked'; this.forget(x.id); return this.saveBooking(x);
+      }
       case 'left': { const e = this.get(b.id); is(e, 'arrived'); e.status = 'left'; e.tables = []; return this.save(e); }
       case 'requeue': {   // a late guest goes behind the next few groups; a mistaken cancel gets its old place back; any other undo goes to the front
         const e = this.get(b.id); is(e, 'called', 'arrived', 'cancelled', 'left', 'noshow');
+        if (e.res && this.bookings.has(e.res)) {   // came by reservation: undo goes back to the reservation, not into the queue
+          const x = this.booking(e.res); need(bookDay(x) === this.day, 'changed'); this.bookingFree(x);
+          x.status = 'booked'; this.saveBooking(x); this.forget(e.id); this.entries.delete(e.id); this.db.delete('e:' + e.id); return;
+        }
         const seen = this.past.find((x) => x.id === e.id), phone = e.phone || seen?.phone || '';   // undoing an arrival brings the number back
         for (const o of this.entries.values()) need(o === e || !phone || o.phone !== phone || !['waiting', 'called'].includes(o.status), 'dupphone');
         const w = this.waiting(), late = e.status === 'noshow', i = late ? Math.min(this.cfg.back, w.length) : 0;
         const pos = e.status === 'cancelled' ? e.pos : !w.length ? 1 : i === w.length ? w[i - 1].pos + 1 : i === 0 ? w[0].pos - 1 : (w[i - 1].pos + w[i].pos) / 2;
         Object.assign(e, { status: 'waiting', calledAt: 0, endAt: 0, by: null, warned: false, pos, phone });
-        if (seen) { this.past = this.past.filter((x) => x !== seen); this.db.put('p:' + this.day, this.past); }
+        this.forget(e.id);
         if (late) { e.nearSent = false; this.notify(e, 'back', i); }
         return this.save(e);
       }
       case 'assign': {
         const e = this.get(b.id); is(e, 'waiting', 'called', 'arrived');
         const ids = [...new Set(Array.isArray(b.tables) ? b.tables.map(String) : [])];
-        for (const t of ids) {
-          need(this.tables.some((x) => x.id === t), 'gone');
-          // an occupied table may go straight to a new guest; only a table kept for someone who has not arrived is refused
-          need(![...this.entries.values()].some((o) => o !== e && o.status !== 'arrived' && o.tables.includes(t)), 'tabletaken');
-        }
-        for (const o of this.entries.values()) {
-          if (o === e || !o.tables.some((t) => ids.includes(t))) continue;
-          o.tables = o.tables.filter((t) => !ids.includes(t));   // the 14-day list keeps where they sat
-          if (!o.tables.length) o.status = 'left';
-          this.save(o);
-        }
-        if (this.busy.some((t) => ids.includes(t))) { this.busy = this.busy.filter((t) => !ids.includes(t)); this.db.put('busy', this.busy); }
-        e.tables = ids; if (e.status === 'arrived') this.remember(e); return this.save(e);
+        this.seat(e, ids, b.anyway === true); if (e.status === 'arrived') this.remember(e); return this.save(e);
       }
       case 'walkin': {
         const t = String(b.table);
         need(this.tables.some((x) => x.id === t), 'gone');
-        if (b.on) { need(![...this.entries.values()].some((o) => o.tables.includes(t)), 'tabletaken'); this.busy = [...new Set([...this.busy, t])]; }
+        if (b.on) { need(b.anyway === true || !this.keptFor(t), 'reserved'); need(![...this.entries.values()].some((o) => o.tables.includes(t)), 'tabletaken'); this.busy = [...new Set([...this.busy, t])]; }
         else this.busy = this.busy.filter((x) => x !== t);
         this.db.put('busy', this.busy); return;
       }
