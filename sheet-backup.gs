@@ -1,10 +1,11 @@
 /** @OnlyCurrentDoc  This script may only touch the Sheet it lives in. */
 // Real Hakka queue: copies yesterday's guests into this Sheet every morning.
+// This script only ever adds rows and never deletes any; only the app erases guests, after 14 days.
 // Paste into Extensions > Apps Script, save, reload the Sheet, then use the menu "Queue backup > Set up".
 const SERVER = 'https://queue.nrmfb.workers.dev/api/backup';
-const KEEP_DAYS = 14;          // rows older than this are deleted
 const TAB = 'Guests';
-const HEAD = ['Date', 'Arrived', 'Name', 'Phone number', 'Pax', 'Table'];
+const HEAD = ['Date', 'Arrived', 'Name', 'Phone number', 'Pax', 'Table', 'Status'];
+const STATUS = { arrived: 'Arrived', cancelled: 'Cancelled', noshow: 'No-show' };
 const ZONE = 'Asia/Jakarta';
 
 function onOpen() {
@@ -35,18 +36,17 @@ function backUp() {
   try {
     const props = PropertiesService.getScriptProperties(), key = props.getProperty('KEY');
     if (!key) throw new Error('Use the menu "Queue backup > Set up" first.');
-    const res = UrlFetchApp.fetch(SERVER, { method: 'post', contentType: 'application/json', payload: '{}', headers: { Authorization: 'Bearer ' + key }, muteHttpExceptions: true });
+    const res = UrlFetchApp.fetch(SERVER, { method: 'post', contentType: 'application/json', payload: '{"status":true}', headers: { Authorization: 'Bearer ' + key }, muteHttpExceptions: true });
     if (res.getResponseCode() === 401) throw new Error('The key is not valid. Create a new one on the staff page and set up again.');
     if (res.getResponseCode() !== 200) throw new Error('The queue server did not answer (' + res.getResponseCode() + '). It will try again tomorrow.');
     const last = props.getProperty('LAST') || '', days = JSON.parse(res.getContentText()).days.filter((d) => d.date > last);
-    const rows = [].concat(...days.map((d) => d.rows.slice().sort((x, y) => x.arrived - y.arrived).map((r) => [
-      d.date, Utilities.formatDate(new Date(r.arrived), ZONE, 'HH:mm'), text(r.name), phone(r.phone), String(r.pax), text(r.tables.join(' + ')),
+    const rows = [].concat(...days.map((d) => d.rows.slice().sort((x, y) => (x.time || x.arrived) - (y.time || y.arrived)).map((r) => [
+      d.date, r.arrived ? Utilities.formatDate(new Date(r.arrived), ZONE, 'HH:mm') : '', text(r.name), phone(r.phone), String(r.pax), text(r.tables.join(' + ')), STATUS[r.status] || 'Arrived',
     ])));
     const sheet = tab();
     if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, HEAD.length).setNumberFormat('@').setValues(rows);
     SpreadsheetApp.flush();
     if (days.length) props.setProperty('LAST', days[days.length - 1].date);
-    tidy(sheet);
     return rows.length;
   } finally { lock.releaseLock(); }
 }
@@ -61,13 +61,11 @@ function tab() {
     s = book.insertSheet(TAB, 0);
     s.getRange(1, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold');
     s.setFrozenRows(1); s.setColumnWidth(3, 180); s.setColumnWidth(4, 150);
+  } else if (s.getRange(1, 7, 1, 1).getDisplayValues()[0][0] !== 'Status') {   // a Sheet from before the Status column: only arrived guests were copied then
+    if (s.getRange(1, 7, 1, 1).getDisplayValues()[0][0]) s.insertColumnAfter(6);
+    const n = s.getLastRow();
+    s.getRange(1, 7, n, 1).setValues(Array.from({ length: n }, (_, i) => [i ? 'Arrived' : 'Status']));
+    s.getRange(1, 7, 1, 1).setFontWeight('bold');
   }
   return s;
-}
-
-function tidy(sheet) {
-  const cut = Utilities.formatDate(new Date(Date.now() - KEEP_DAYS * 864e5), ZONE, 'yyyy-MM-dd'), n = sheet.getLastRow() - 1;
-  if (n < 1) return;
-  const dates = sheet.getRange(2, 1, n, 1).getDisplayValues();
-  for (let i = n - 1; i >= 0; i--) if (/^\d{4}-\d\d-\d\d$/.test(dates[i][0]) && dates[i][0] < cut) sheet.deleteRow(i + 2);
 }
