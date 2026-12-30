@@ -6,7 +6,7 @@ const UTC_OFFSET = 7;      // Jakarta (WIB)
 const DAY_STARTS_AT = 4;   // a new queue day starts at 04:00, so late-night guests stay on the same day
 const HOUR = 3600e3;
 const KEEP_DAYS = 90;       // report history; phone numbers are never kept in it
-const PAST_DAYS = 14;       // guests who came in, with phone and table, for lost items. Manager PIN only.
+const PAST_DAYS = 14;       // arrived, cancelled and no-show guests, with phone and table. Manager PIN only.
 
 export default {
   async fetch(req, env) {
@@ -93,24 +93,25 @@ export class Queue extends DurableObject {
       this.sessions = Object.fromEntries(Object.entries((await s.get('sessions')) ?? {}).map(([k, v]) => [k, typeof v === 'number' ? { at: v, role: 'manager' } : v]));
       this.fails = (await s.get('fails')) ?? {};        // kept in storage so a restart can't reset the limit
       this.day = (await s.get('day')) ?? dayNo();
-      this.past = (await s.get('p:' + this.day)) ?? [];   // today's guests who came in
+      this.past = (await s.get('p:' + this.day)) ?? [];   // today's finished guests: arrived, cancelled, no-show
       this.vapid = await s.get('vapid');
       if (!this.vapid) await s.put('vapid', (this.vapid = await newVapid()));
       this.entries = new Map([...(await s.list({ prefix: 'e:' })).values()].map((e) => [e.id, e]));
-      for (const e of this.entries.values()) if (e.phone && !['waiting', 'called'].includes(e.status)) this.save(e);   // closed before this rule existed
+      for (const e of this.entries.values()) if (e.phone && ['arrived', 'left'].includes(e.status)) this.save(e);   // closed before this rule existed
       await s.flush();
     });
   }
 
   // ---------- queue helpers ----------
-  // On the queue record the phone number is kept only while waiting or called.
-  // Arrived guests keep it in the separate 14-day list (remember); cancelled and no-show guests lose it for good.
-  save(e) { if (!['waiting', 'called'].includes(e.status)) e.phone = ''; this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
+  // On the queue record the phone number is kept until the guest arrives, or until the 04:00 reset for no-shows
+  // and cancellations, so a guest who still turns up keeps their number.
+  // The separate 14-day list (remember) keeps it for all of them, and the Google Sheet copies that list.
+  save(e) { if (['arrived', 'left'].includes(e.status)) e.phone = ''; this.entries.set(e.id, e); this.db.put('e:' + e.id, e); }
   remember(e) {
     let r = this.past.find((x) => x.id === e.id);
     if (!r) this.past.push((r = { id: e.id, phone: e.phone }));
     const tables = e.tables.map((t) => this.tables.find((x) => x.id === t)?.label).filter(Boolean);
-    Object.assign(r, { name: e.name, pax: e.pax, arrived: e.arrivedAt, tables: tables.length ? tables : r.tables || [] });
+    Object.assign(r, { name: e.name, pax: e.pax, status: e.status, time: e.endAt, arrived: e.status === 'arrived' ? e.arrivedAt : null, tables: tables.length ? tables : r.tables || [] });
     this.db.put('p:' + this.day, this.past);
   }
   async pastDays(from, to) {
@@ -176,7 +177,7 @@ export class Queue extends DurableObject {
     for (const e of this.entries.values()) {
       if (e.status !== 'called') continue;
       if (now >= e.calledAt + this.cfg.minutes * 60e3) {
-        this.close(e, 'noshow'); e.missed++; e.tables = [];
+        this.close(e, 'noshow'); e.missed++; e.tables = []; this.remember(e);
         this.save(e); this.notify(e, 'noshow');
         this.events.push({ kind: 'noshow', number: e.number, name: e.name });
         changed = true;
@@ -286,7 +287,7 @@ export class Queue extends DurableObject {
       if (path === 'cancel') {   // the guest gives up their place
         const e = this.get(b.id);
         need(['waiting', 'called'].includes(e.status), 'changed');
-        this.close(e, 'cancelled', 'guest'); e.tables = [];
+        this.close(e, 'cancelled', 'guest'); e.tables = []; this.remember(e);
         this.save(e); this.notifyIfRunning(); this.arm();
         this.events.push({ kind: 'cancelled', number: e.number, name: e.name });
         this.broadcast();
@@ -303,7 +304,9 @@ export class Queue extends DurableObject {
       if (path === 'backup') {   // the Google Sheet asks once a day; finished days only
         const key = (req.headers.get('Authorization') || '').replace('Bearer ', '');
         if (!this.cfg.backup || (await sha(key)) !== this.cfg.backup) return json({ error: 'key' }, 401);
-        return json({ days: await this.pastDays(this.day - PAST_DAYS + 1, this.day - 1) });
+        const days = await this.pastDays(this.day - PAST_DAYS + 1, this.day - 1);
+        // An older copy script knows no status, so it only gets the guests who came in.
+        return json({ days: b.status ? days : days.map((d) => ({ ...d, rows: d.rows.filter((r) => r.arrived) })) });
       }
       const tok = (req.headers.get('Authorization') || '').replace('Bearer ', '');
       if (!Object.hasOwn(this.sessions, tok)) return json({ error: 'login' }, 401);
@@ -398,7 +401,7 @@ export class Queue extends DurableObject {
       }
       case 'recall': { const e = this.get(b.id); is(e, 'called'); e.lastCall = Date.now(); this.save(e); return this.notify(e, 'recall'); }
       case 'arrive': { const e = this.get(b.id); is(e, 'called', 'waiting', 'noshow'); this.close(e, 'arrived'); e.arrivedAt = e.endAt; this.remember(e); this.save(e); return this.notifyIfRunning(); }
-      case 'cancel': { const e = this.get(b.id); is(e, 'called', 'waiting'); this.close(e, 'cancelled', 'staff'); e.tables = []; this.save(e); return this.notifyIfRunning(); }
+      case 'cancel': { const e = this.get(b.id); is(e, 'called', 'waiting'); this.close(e, 'cancelled', 'staff'); e.tables = []; this.remember(e); this.save(e); return this.notifyIfRunning(); }
       case 'left': { const e = this.get(b.id); is(e, 'arrived'); e.status = 'left'; e.tables = []; return this.save(e); }
       case 'requeue': {   // a late guest goes behind the next few groups; a mistaken cancel gets its old place back; any other undo goes to the front
         const e = this.get(b.id); is(e, 'called', 'arrived', 'cancelled', 'left', 'noshow');
