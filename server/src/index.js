@@ -51,20 +51,20 @@ export function phoneKey(raw) {
 // Guests are addressed by name: nobody sees the internal number.
 const MSG = {
   id: {
-    called: (e, c) => [`${e.name}, giliran Anda!`, `Meja Anda siap. Silakan masuk dalam ${c.minutes} menit.`],
-    recall: (e) => [`${e.name}, kami memanggil Anda lagi`, 'Kami masih menunggu Anda. Silakan segera masuk.'],
-    near: (e, c, n) => [`${e.name}, sebentar lagi giliran Anda`, n ? `${n} nomor sebelum Anda. Mohon bersiap di sekitar outlet.` : 'Anda berikutnya. Mohon bersiap di sekitar outlet.'],
-    late: (e, c) => [`${e.name}, silakan segera masuk`, `Sisa ${c.minutes - c.warn} menit. Setelah itu antrian Anda hangus.`],
-    noshow: (e, c) => [`${e.name}, antrian Anda sudah hangus`, `Anda belum datang dalam ${c.minutes} menit. Jika Anda sudah di outlet, silakan hubungi staf.`],
-    back: (e, c, n) => [`${e.name}, Anda kembali ke antrian`, `${n} nomor sebelum Anda.`],
+    called: (e, c) => [`Bapak/Ibu ${e.name}, giliran Anda!`, `Meja Anda siap. Silakan masuk dalam ${c.minutes} menit.`],
+    recall: (e) => [`Bapak/Ibu ${e.name}, kami memanggil Anda lagi`, 'Kami masih menunggu Anda. Silakan segera masuk.'],
+    near: (e, c, n) => [`Bapak/Ibu ${e.name}, sebentar lagi giliran Anda`, n ? `${n} nomor sebelum Anda. Mohon bersiap di sekitar outlet.` : 'Anda berikutnya. Mohon bersiap di sekitar outlet.'],
+    late: (e, c) => [`Bapak/Ibu ${e.name}, silakan segera masuk`, `Sisa ${c.minutes - c.warn} menit. Setelah itu antrian Anda hangus.`],
+    noshow: (e, c) => [`Bapak/Ibu ${e.name}, antrian Anda sudah hangus`, `Anda belum datang dalam ${c.minutes} menit. Jika Anda sudah di outlet, silakan hubungi staf.`],
+    back: (e, c, n) => [`Bapak/Ibu ${e.name}, Anda kembali ke antrian`, `${n} nomor sebelum Anda.`],
   },
   en: {
-    called: (e, c) => [`${e.name}, it's your turn!`, `Your table is ready. Please come in within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}.`],
-    recall: (e) => [`${e.name}, we are calling you again`, 'We are still waiting for you. Please come in now.'],
-    near: (e, c, n) => [`${e.name}, it's almost your turn`, n ? `${n} ${n === 1 ? 'number' : 'numbers'} before you. Please stay near the outlet.` : 'You are next. Please stay near the outlet.'],
-    late: (e, c) => [`${e.name}, please come in now`, `${c.minutes - c.warn} ${c.minutes - c.warn === 1 ? 'minute' : 'minutes'} left. After that, your place expires.`],
-    noshow: (e, c) => [`${e.name}, your place has expired`, `You did not arrive within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}. If you are at the outlet, please speak to our staff.`],
-    back: (e, c, n) => [`${e.name}, you are back in the queue`, `${n} ${n === 1 ? 'number' : 'numbers'} before you.`],
+    called: (e, c) => [`Mr./Mrs./Ms. ${e.name}, it's your turn!`, `Your table is ready. Please come in within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}.`],
+    recall: (e) => [`Mr./Mrs./Ms. ${e.name}, we are calling you again`, 'We are still waiting for you. Please come in now.'],
+    near: (e, c, n) => [`Mr./Mrs./Ms. ${e.name}, it's almost your turn`, n ? `${n} ${n === 1 ? 'number' : 'numbers'} before you. Please stay near the outlet.` : 'You are next. Please stay near the outlet.'],
+    late: (e, c) => [`Mr./Mrs./Ms. ${e.name}, please come in now`, `${c.minutes - c.warn} ${c.minutes - c.warn === 1 ? 'minute' : 'minutes'} left. After that, your place expires.`],
+    noshow: (e, c) => [`Mr./Mrs./Ms. ${e.name}, your place has expired`, `You did not arrive within ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'}. If you are at the outlet, please speak to our staff.`],
+    back: (e, c, n) => [`Mr./Mrs./Ms. ${e.name}, you are back in the queue`, `${n} ${n === 1 ? 'number' : 'numbers'} before you.`],
   },
 };
 
