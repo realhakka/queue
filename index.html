@@ -19,6 +19,7 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 #quit{display:grid;gap:10px;text-align:center}#other,#again{color:var(--ink)}
 .state b{overflow-wrap:anywhere}#pax2+#small:not(:empty){margin-top:10px}
 .notif{background:var(--card);border-radius:16px;padding:18px;display:grid;gap:12px}
+.walink{display:grid;gap:8px;text-align:center}.walink a{display:grid;place-items:center;min-height:54px;padding:10px 16px;border:1.5px solid var(--ink);border-radius:12px;background:var(--card);color:var(--ink);font-weight:700;line-height:1.3;text-decoration:none}.walink span{font-size:15px}.walink a.plain{display:block;min-height:44px;border:0;background:none;font-size:15px;text-decoration:underline}.walink a[hidden]{display:none}
 .notif ol{margin:0;padding-left:20px}.on{color:var(--ok);font-weight:700}
 
 </style></head><body>
@@ -31,6 +32,7 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <section id="view" hidden style="display:grid;gap:16px">
 <div class="ticket"><div class="top"><p id="topL"></p><b id="turn" role="status"></b><div class="num" id="number"></div><div class="num count" id="count" hidden></div><p id="pax"></p></div><div class="state" aria-live="polite"><b id="big"></b><p id="pax2"></p><p id="small"></p></div></div>
 <div class="notif" id="notif"></div>
+<div class="walink" id="wal" hidden><a id="waa"></a><span id="was"></span><a id="waf" class="plain" target="_blank" rel="noopener" hidden></a></div>
 <div id="quit"></div>
 <button class="quiet" id="other" data-t="other"></button></section>
 </main>
@@ -40,14 +42,18 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 // Phone boxes: digits only, 13 at most. +62 8… and 62 8… become 08…; other countries keep their +. (Kept in the page, not lang.js: browsers hold on to old copies of that file.)
 const tidyPhone=s=>{s=String(s).trim();s=((s[0]==='+'?'+':'')+s.replace(/\D/g,'')).replace(/^\+?620?(?=8)/,'0');return s.slice(0,s[0]==='+'?14:13)};
 document.querySelectorAll('input[type=tel]').forEach(n=>n.addEventListener('input',()=>{const v=tidyPhone(n.value);if(v!==n.value)n.value=v}));
-const T={id:{title:'Cek antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',other:'Cek nomor HP lain',pax:n=>n+' orang',
+// The outlet's reservation WhatsApp. Guests write first; staff answer from that phone. Empty = no button.
+const OUTLET_WA='6287732960555';
+// Phones open the WhatsApp app itself (Android by intent, which falls back to the web page by itself; iPhone by whatsapp://). Computers use wa.me.
+const waWeb=m=>`https://wa.me/${OUTLET_WA}?text=`+encodeURIComponent(m),waApp=m=>{const q=`send?phone=${OUTLET_WA}&text=`+encodeURIComponent(m);return/android/i.test(navigator.userAgent)?`intent://${q}#Intent;scheme=whatsapp;S.browser_fallback_url=${encodeURIComponent(waWeb(m))};end`:ios?'whatsapp://'+q:waWeb(m)};
+const T={id:{wa:'Klik di sini untuk mendapatkan update antrian Anda melalui WhatsApp',waS:'WhatsApp akan terbuka. Ketuk kirim supaya kami menerima pesan Anda.',waD:'Pastikan pesannya sudah terkirim di WhatsApp.',waF:'WhatsApp tidak terbuka? Ketuk di sini',waM:(n,p)=>`Hello Real Hakka, saya ${n} (${p} orang). Mohon kabari antrian saya lewat WhatsApp ini.`,title:'Cek antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',other:'Cek nomor HP lain',pax:n=>n+' orang',
  ahead:n=>n?n+' nomor sebelum Anda':'Anda berikutnya',placeL:'Posisi Anda di antrian',
  called:'Giliran Anda! Silakan masuk',calledS:'',left:'menit tersisa',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu antrian Anda hangus.',noshow:'Antrian Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Antrian Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Giliran Anda sudah selesai.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
  ask:'Dapatkan notifikasi saat giliran Anda hampir tiba dan saat dipanggil.',enable:'Aktifkan notifikasi',on:'Notifikasi aktif di HP ini',onS:'Halaman ini boleh ditutup.',
  blocked:'Notifikasi diblokir di browser ini. Izinkan lewat pengaturan situs, atau biarkan halaman ini terbuka.',none:'Browser ini tidak mendukung notifikasi. Biarkan halaman ini terbuka, atau buka lewat Chrome.',
  ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, masukkan nomor HP lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
  e:{notfound:'Saat ini tidak ada antrian dengan nomor HP ini. Jika Anda sudah dipanggil, silakan temui staf kami.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
-en:{title:'Check your place in the queue',phone:'The phone number you gave our staff',check:'Show my place',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
+en:{wa:'Tap here to get updates on your queue by WhatsApp',waS:'WhatsApp will open. Tap send so we receive your message.',waD:'Please make sure your message was sent in WhatsApp.',waF:'WhatsApp did not open? Tap here',waM:(n,p)=>`Hello Real Hakka, I'm ${n} (${p} ${p==1?'person':'people'}). Please update me on my queue through this WhatsApp.`,title:'Check your place in the queue',phone:'The phone number you gave our staff',check:'Show my place',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
  ahead:n=>n?n+(n==1?' number':' numbers')+' before you':'You are next',placeL:'Your place in the queue',
  called:"It's your turn! Please come in",calledS:'',left:'minutes left',late:'Please come in now',lateS:'Your time is almost up. After that, your place expires.',noshow:'Your place has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my place',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',closed:'You are not in the queue',closedS:'Your turn is complete.',cancelled:'Your place is cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
  ask:'Get a notification when your turn is close and when you are called.',enable:'Turn on notifications',on:'Notifications are on for this phone',onS:'You can close this page.',
@@ -82,6 +88,7 @@ function draw(){
  else if(!canPush)N.append(el('span',t().none));
  else if(Notification.permission==='denied')N.append(el('span',t().blocked));
  else{const b=el('button',t().enable,'main');b.id='enable';b.onclick=enable;N.append(el('span',t().ask),b);if(notifErr)N.append(el('span',t().failed,'err'))}
+ const wl=!!OUTLET_WA&&!!S.name&&'wa'in S&&['waiting','called'].includes(S.status);$('wal').hidden=!wl;if(wl){put($('waa'),t().wa);put($('was'),S.wa?t().waD:t().waS);const wm=t().waM(S.name,S.pax);$('waa').href=waApp(wm);$('waf').href=waWeb(wm);put($('waf'),t().waF);$('waf').hidden=!S.wa}
  const Q=$('quit');Q.replaceChildren();if(['waiting','called'].includes(S.status)){
   if(asking){const y=el('button',t().quitYes,'main'),n=el('button',t().quitNo);y.id='quityes';y.onclick=giveUp;n.onclick=()=>{asking=false;draw()};Q.append(el('strong',t().quitAsk),y,n)}
   else{const b=el('button',t().quit);b.id='quitb';b.onclick=()=>{asking=true;draw()};Q.append(b)}}
@@ -93,6 +100,7 @@ function mood(){if(!S||!id||S.type==='none')return'';const now=Date.now()+skew;
  if(S.status==='called')return now>=S.deadline?'expired':now>=S.warnAt?'late':'called';
  return S.status==='noshow'?'expired':''}
 function paint(){const m=mood();if(document.body.className!==m)document.body.className=m;return m}
+$('waa').onclick=()=>{fetch(API+'wa',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(()=>{})};
 let asking=false;
 async function giveUp(){asking=false;try{take(await post('cancel',{id}))}catch(e){connect()}}
 function tick(){const m=paint();if(S?.status!=='called')return;$('count').hidden=m==='expired';const w=t()[m==='called'?'called':m==='late'?'late':'noshow'];if($('turn').textContent!==w)put($('turn'),w);put($('pax'),m==='expired'?'':t().left);put($('small'),m==='late'?t().lateS:m==='expired'?t().noshowS:t().calledS);const s=Math.max(0,Math.ceil((S.deadline-Date.now()-skew)/1000));$('count').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
