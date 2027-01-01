@@ -252,7 +252,8 @@ export class Queue extends DurableObject {
     const last = [...this.entries.values()].filter((x) => x.lastCall).sort((a, b) => b.lastCall - a.lastCall)[0];
     return {
       type: 'guest', now: Date.now(), id: e.id, number: e.number, pax: e.pax, status: e.status, missed: e.missed,
-      name: ['called', 'noshow'].includes(e.status) ? e.name : null,   // only once called, for staff to match
+      name: ['waiting', 'called', 'noshow'].includes(e.status) ? e.name : null,   // shown once called; before that it only fills in the guest's WhatsApp message
+      wa: !!e.wa,
       ahead: e.status === 'waiting' ? this.ahead(e) : null, near: this.cfg.near,
       deadline: e.status === 'called' ? e.calledAt + this.cfg.minutes * 60e3 : null,
       warnAt: e.status === 'called' ? e.calledAt + this.cfg.warn * 60e3 : null, by: e.by || null,
@@ -324,6 +325,12 @@ export class Queue extends DurableObject {
         }
         e.subs = [...e.subs.filter((x) => x.endpoint !== s.endpoint), s].slice(-4);
         this.save(e); this.broadcast();
+        return json({ ok: true });
+      }
+      if (path === 'wa') {   // the guest tapped "updates by WhatsApp"; whether they really sent it is not known
+        const e = this.get(b.id);
+        need(['waiting', 'called'].includes(e.status), 'changed');
+        if (!e.wa) { e.wa = Date.now(); this.save(e); this.broadcast(); }
         return json({ ok: true });
       }
       if (path === 'cancel') {   // the guest gives up their place
