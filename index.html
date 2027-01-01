@@ -20,6 +20,10 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 .state b{overflow-wrap:anywhere}#pax2+#small:not(:empty){margin-top:10px}
 .notif{background:var(--card);border-radius:16px;padding:18px;display:grid;gap:12px}
 .walink{display:grid;gap:8px;text-align:center}.walink a{display:grid;place-items:center;min-height:54px;padding:10px 16px;border:1.5px solid var(--ink);border-radius:12px;background:var(--card);color:var(--ink);font-weight:700;line-height:1.3;text-decoration:none}.walink span{font-size:15px}.walink a.plain{display:block;min-height:44px;border:0;background:none;font-size:15px;text-decoration:underline}.walink a[hidden]{display:none}
+#keyb{display:flex;align-items:center;justify-content:center;gap:12px;min-height:48px}#keyb i{display:flex;gap:4px}#keyb i b{width:13px;height:13px;border-radius:50%;border:1px solid #0003}
+#key{border:0;border-radius:20px;padding:22px 20px;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--card);color:var(--ink)}#key::backdrop{background:#0009}#key h2{font-size:23px;line-height:1.2;margin:0 0 12px}
+#key ul{list-style:none;margin:0 0 16px;padding:0}#key li{display:grid;grid-template-columns:50px 1fr;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}#key li>i{height:50px;border-radius:12px;border:1px solid #0002;background:var(--c);display:grid;place-items:center}#key li>i::after{content:'';width:28px;height:22px;border-radius:5px;background:#fffaf2}
+#key li.bl>i{animation:kb 1s ease-in-out infinite}@keyframes kb{50%{background:var(--d)}}#key li strong{display:block;line-height:1.25}#key li span{display:block;font-size:15px;line-height:1.35;color:var(--soft)}#key li em{font-style:normal;font-size:12px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:5px;padding:2px 7px;margin-left:8px;white-space:nowrap}#key button{width:100%;min-height:52px}
 .notif ol{margin:0;padding-left:20px}.on{color:var(--ok);font-weight:700}
 
 </style></head><body>
@@ -31,11 +35,13 @@ form input{min-height:56px;font-size:20px}form button{min-height:54px}
 <button class="quiet" id="again" data-t="other" hidden></button>
 <section id="view" hidden style="display:grid;gap:16px">
 <div class="ticket"><div class="top"><p id="topL"></p><b id="turn" role="status"></b><div class="num" id="number"></div><div class="num count" id="count" hidden></div><p id="pax"></p></div><div class="state" aria-live="polite"><b id="big"></b><p id="pax2"></p><p id="small"></p></div></div>
+<button type="button" id="keyb" aria-haspopup="dialog"><i aria-hidden="true"><b style="background:#f5ead9"></b><b style="background:#ffb61f"></b><b style="background:#35b866"></b><b style="background:#f0503c"></b><b style="background:#b4b2ae"></b></i><span data-t="keyB"></span></button>
 <div class="notif" id="notif"></div>
 <div class="walink" id="wal" hidden><a id="waa"></a><span id="was"></span><a id="waf" class="plain" target="_blank" rel="noopener" hidden></a></div>
 <div id="quit"></div>
 <button class="quiet" id="other" data-t="other"></button></section>
 </main>
+<dialog id="key" aria-labelledby="keyh"><h2 id="keyh" data-t="keyH"></h2><ul id="keyl"></ul><button type="button" class="main" id="keyx" data-t="keyX"></button></dialog>
 <footer><span class="langs" role="group" aria-label="Language / Bahasa"><button type="button" data-lang="en" aria-label="English">EN</button><button type="button" data-lang="id" aria-label="Bahasa Indonesia">ID</button></span></footer>
 <script src="config.js"></script><script src="lang.js"></script>
 <script>
@@ -46,14 +52,14 @@ document.querySelectorAll('input[type=tel]').forEach(n=>n.addEventListener('inpu
 const OUTLET_WA='6287732960555';
 // Phones open the WhatsApp app itself (Android by intent, which falls back to the web page by itself; iPhone by whatsapp://). Computers use wa.me.
 const waWeb=m=>`https://wa.me/${OUTLET_WA}?text=`+encodeURIComponent(m),waApp=m=>{const q=`send?phone=${OUTLET_WA}&text=`+encodeURIComponent(m);return/android/i.test(navigator.userAgent)?`intent://${q}#Intent;scheme=whatsapp;S.browser_fallback_url=${encodeURIComponent(waWeb(m))};end`:ios?'whatsapp://'+q:waWeb(m)};
-const T={id:{wa:'Klik di sini untuk mendapatkan update antrian Anda melalui WhatsApp',waS:'WhatsApp akan terbuka. Ketuk kirim supaya kami menerima pesan Anda.',waD:'Pastikan pesannya sudah terkirim di WhatsApp.',waF:'WhatsApp tidak terbuka? Ketuk di sini',waM:(n,p)=>`Hello Real Hakka, saya ${n} (${p} orang). Mohon kabari antrian saya lewat WhatsApp ini.`,title:'Cek antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',other:'Cek nomor HP lain',pax:n=>n+' orang',
+const T={id:{keyB:'Lihat arti warna layar',keyH:'Arti warna layar',keyX:'Tutup',keyNow:'Sekarang',key:(n,m)=>[['','Krem','Masih menunggu. Anda boleh jalan-jalan dulu.'],['near','Kuning',`${n>2?'2 '+(n==3?'atau ':'sampai ')+n:'2'} nomor lagi. Mohon tetap di dekat outlet.`],['next','Kuning berkedip','1 nomor lagi, atau Anda berikutnya. Mohon bersiap.'],['called','Hijau berkedip',`Giliran Anda! Masuk dalam ${m} menit dan sebutkan nama Anda.`],['late','Merah berkedip','Waktu hampir habis. Silakan langsung masuk.'],['expired','Abu-abu',`Lewat ${m} menit, antrian hangus. Silakan temui staf kami.`]],wa:'Klik di sini untuk mendapatkan update antrian Anda melalui WhatsApp',waS:'WhatsApp akan terbuka. Ketuk kirim supaya kami menerima pesan Anda.',waD:'Pastikan pesannya sudah terkirim di WhatsApp.',waF:'WhatsApp tidak terbuka? Ketuk di sini',waM:(n,p)=>`Hello Real Hakka, saya ${n} (${p} orang). Mohon kabari antrian saya lewat WhatsApp ini.`,title:'Cek antrian Anda',phone:'Nomor HP yang Anda berikan ke staf',check:'Lihat antrian',other:'Cek nomor HP lain',pax:n=>n+' orang',
  ahead:n=>n?n+' nomor sebelum Anda':'Anda berikutnya',placeL:'Posisi Anda di antrian',
  called:'Giliran Anda! Silakan masuk',calledS:'',left:'menit tersisa',late:'Segera masuk',lateS:'Waktu Anda hampir habis. Setelah itu antrian Anda hangus.',noshow:'Antrian Anda sudah hangus',noshowS:'Waktu untuk masuk sudah habis. Jika Anda sudah di outlet, silakan hubungi staf.',quit:'Batalkan antrian saya',quitAsk:'Yakin tidak jadi menunggu? Antrian Anda akan dilepas.',quitYes:'Ya, batalkan',quitNo:'Tidak, tetap menunggu',closed:'Anda tidak punya antrian',closedS:'Giliran Anda sudah selesai.',cancelled:'Antrian dibatalkan',cancelledS:'Silakan hubungi staf jika ini keliru.',
  ask:'Dapatkan notifikasi saat giliran Anda hampir tiba dan saat dipanggil.',enable:'Aktifkan notifikasi',on:'Notifikasi aktif di HP ini',onS:'Halaman ini boleh ditutup.',
  blocked:'Notifikasi diblokir di browser ini. Izinkan lewat pengaturan situs, atau biarkan halaman ini terbuka.',none:'Browser ini tidak mendukung notifikasi. Biarkan halaman ini terbuka, atau buka lewat Chrome.',
  ios:'Agar iPhone bisa menerima notifikasi:',ios1:'Buka halaman ini di Safari, ketuk tombol Bagikan',ios2:'Pilih "Tambahkan ke Layar Utama"',ios3:'Buka dari ikon baru itu, masukkan nomor HP lagi, lalu aktifkan notifikasi',iosS:'Atau cukup biarkan halaman ini terbuka.',
  e:{notfound:'Saat ini tidak ada antrian dengan nomor HP ini. Jika Anda sudah dipanggil, silakan temui staf kami.',phone:'Nomor HP belum lengkap.',slow:'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'},err:'Tidak bisa terhubung. Coba lagi.',failed:'Notifikasi gagal diaktifkan. Coba lagi, atau biarkan halaman ini terbuka.'},
-en:{wa:'Tap here to get updates on your queue by WhatsApp',waS:'WhatsApp will open. Tap send so we receive your message.',waD:'Please make sure your message was sent in WhatsApp.',waF:'WhatsApp did not open? Tap here',waM:(n,p)=>`Hello Real Hakka, I'm ${n} (${p} ${p==1?'person':'people'}). Please update me on my queue through this WhatsApp.`,title:'Check your place in the queue',phone:'The phone number you gave our staff',check:'Show my place',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
+en:{keyB:'What the colours mean',keyH:'What the colours mean',keyX:'Close',keyNow:'Now',key:(n,m)=>[['','Cream','Still waiting. You are free to walk around.'],['near','Yellow',`${n>2?'2 '+(n==3?'or ':'to ')+n:'2'} numbers before you. Please stay near the outlet.`],['next','Blinking yellow','1 number before you, or you are next. Please get ready.'],['called','Blinking green',`It's your turn! Come in within ${m} ${m==1?'minute':'minutes'} and give your name.`],['late','Blinking red','Your time is almost up. Please come in now.'],['expired','Grey',`After ${m} ${m==1?'minute':'minutes'}, your place expires. Please see our staff.`]],wa:'Tap here to get updates on your queue by WhatsApp',waS:'WhatsApp will open. Tap send so we receive your message.',waD:'Please make sure your message was sent in WhatsApp.',waF:'WhatsApp did not open? Tap here',waM:(n,p)=>`Hello Real Hakka, I'm ${n} (${p} ${p==1?'person':'people'}). Please update me on my queue through this WhatsApp.`,title:'Check your place in the queue',phone:'The phone number you gave our staff',check:'Show my place',other:'Check another phone number',pax:n=>n+(n==1?' person':' people'),
  ahead:n=>n?n+(n==1?' number':' numbers')+' before you':'You are next',placeL:'Your place in the queue',
  called:"It's your turn! Please come in",calledS:'',left:'minutes left',late:'Please come in now',lateS:'Your time is almost up. After that, your place expires.',noshow:'Your place has expired',noshowS:'The time to come in has passed. If you are at the outlet, please speak to our staff.',quit:'Cancel my place',quitAsk:'Stop waiting? Your place will be given up.',quitYes:'Yes, cancel it',quitNo:'No, keep my place',closed:'You are not in the queue',closedS:'Your turn is complete.',cancelled:'Your place is cancelled',cancelledS:'Please speak to our staff if this is a mistake.',
  ask:'Get a notification when your turn is close and when you are called.',enable:'Turn on notifications',on:'Notifications are on for this phone',onS:'You can close this page.',
@@ -100,6 +106,10 @@ function mood(){if(!S||!id||S.type==='none')return'';const now=Date.now()+skew;
  if(S.status==='called')return now>=S.deadline?'expired':now>=S.warnAt?'late':'called';
  return S.status==='noshow'?'expired':''}
 function paint(){const m=mood();if(document.body.className!==m)document.body.className=m;return m}
+// What each screen colour means, in the same colours as the page itself; the guest's current one is marked.
+const KEYC={'':['#f5ead9'],near:['#ffb61f'],next:['#ffb61f','#ffe9b0'],called:['#35b866','#b5ebc8'],late:['#f0503c','#ffbdb2'],expired:['#b4b2ae']};
+function drawKey(){if(!S||!$('key').open)return;const now=mood();$('keyl').replaceChildren(...t().key(S.near??3,S.minutes??5).filter(k=>k[0]!=='near'||(S.near??3)>1).map(([k,n,d])=>{const li=el('li','',KEYC[k][1]?'bl':''),i=el('i'),x=el('div'),b=el('strong',n);li.style.setProperty('--c',KEYC[k][0]);li.style.setProperty('--d',KEYC[k][1]||KEYC[k][0]);if(k===now)b.append(el('em',t().keyNow));x.append(b,el('span',d));li.append(i,x);return li}))}
+$('keyb').onclick=()=>{$('key').showModal();drawKey();$('key').scrollTop=0};$('keyx').onclick=()=>$('key').close();$('key').onclick=e=>{if(e.target===$('key'))$('key').close()};
 $('waa').onclick=()=>{fetch(API+'wa',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(()=>{})};
 let asking=false;
 async function giveUp(){asking=false;try{take(await post('cancel',{id}))}catch(e){connect()}}
@@ -110,8 +120,8 @@ document.addEventListener('pointerdown',()=>{try{audio??=new(window.AudioContext
 function take(v){
  if(v.type==='gone'){id=S=null;subbed=false;remember(null);return draw()}
  const nearNow=v.status==='waiting'&&S?.status==='waiting'&&v.lastNumber&&v.ahead<v.near&&S.ahead>=v.near;
- skew=v.now-Date.now();if((S&&v.lastCall>lastCall&&v.status==='called')||nearNow)ring();
- lastCall=v.lastCall;S=v;draw();
+ skew=v.now-Date.now();if((S&&v.lastCall>lastCall&&v.status==='called')||nearNow){ring();if($('key').open)$('key').close()}
+ lastCall=v.lastCall;S=v;draw();drawKey();
 }
 function connect(){
  if(!id)return;if(ws){ws.onclose=null;ws.close()}
